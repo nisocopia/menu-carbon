@@ -2620,3 +2620,130 @@ body.hay-nuevo::after {
    sale al tocar Aceptar, y por orden en la página quedaba debajo, sin
    poder tocarse. */
 #hoja-menestra { z-index: 160; }
+
+/* ============================================================
+   LO QUE PIDEN LAS MESAS DESDE SU CELULAR
+
+   Arriba de todo en la pantalla de mesas: es gente esperando. Las
+   llamadas van en ámbar, como el timbre de la cocina —es lo mismo,
+   alguien te llama—, y los pedidos de más en azul, como lo que hay que
+   revisar antes de mandar.
+   ============================================================ */
+
+.mesapide-titulo {
+    font-size: 0.78rem;
+    font-weight: 600;
+    letter-spacing: 0.5px;
+    text-transform: uppercase;
+    color: #FFC107;
+    margin: 4px 0 10px;
+}
+.mesapide-titulo i { margin-right: 6px; }
+
+.mesapide {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    text-align: left;
+    background: #4a3a08;
+    border: 2px solid #FFC107;
+    border-radius: 14px;
+    color: #fff;
+    font-family: inherit;
+    padding: 12px 14px;
+    margin-bottom: 10px;
+}
+.mesapide > i { color: #FFC107; font-size: 1.3rem; flex-shrink: 0; }
+.mesapide.pedido { background: #10222e; border-color: #2f7fb3; cursor: pointer; }
+.mesapide.pedido > i { color: #7ec8ff; }
+.mesapide-txt { flex: 1; min-width: 0; font-size: 0.98rem; line-height: 1.35; }
+.mesapide-txt small {
+    display: block;
+    color: #bbb;
+    font-size: 0.78rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.mesapide-btn {
+    flex-shrink: 0;
+    background: #FFC107;
+    border: none;
+    border-radius: 10px;
+    color: #111;
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-weight: 700;
+    padding: 10px 16px;
+    cursor: pointer;
+}
+.mesapide.pedido .mesapide-btn { background: #2f7fb3; color: #fff; }
+#desde-mesas:not(:empty) { margin-bottom: 8px; }
+
+/* El cartel cuando el mesero está en otra pantalla. Arriba y no abajo:
+   abajo está el de la cocina, y los dos a la vez se taparían. */
+.mesapide-caja[hidden] { display: none; }
+.mesapide-caja {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    top: 70px;
+    z-index: 9700;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    background: #10222e;
+    border: 2px solid #7ec8ff;
+    border-radius: 14px;
+    color: #fff;
+    font-family: inherit;
+    font-size: 1rem;
+    font-weight: 700;
+    text-align: left;
+    padding: 14px 16px;
+    box-shadow: 0 8px 28px rgba(0,0,0,0.5);
+    cursor: pointer;
+}
+.mesapide-caja i { color: #7ec8ff; font-size: 1.3rem; }
+.mesapide-caja span { flex: 1; }
+.mesapide-caja small { font-weight: 400; color: #bbb; }
+.mesapide-caja-ver { color: #7ec8ff !important; font-size: 0.75rem; }
+
+/* La revisión de un pedido: lo que el cliente eligió, debajo del plato */
+.rev-det { display: block; color: #9ec9e8; font-size: 0.78rem; margin-top: 2px; }
+.rev-linea.incompleta > span:first-child { color: #ffd54f; }
+.rev-carnes {
+    background: #2a2208;
+    border: 1px solid #6b5410;
+    border-radius: 12px;
+    padding: 10px 12px;
+    margin: 4px 0 10px;
+    font-size: 0.82rem;
+    color: #ffd54f;
+}
+.rev-carnes > span { display: block; margin-bottom: 8px; }
+.rev-cuenta {
+    background: #10222e;
+    border: 1px solid #1d4e6b;
+    border-radius: 12px;
+    padding: 12px 14px;
+    line-height: 1.45;
+}
+.rev-cuenta b { display: block; font-size: 1.1rem; color: #7ec8ff; }
+.rev-cuenta span { font-size: 0.82rem; color: #bbb; }
+.rev-aviso-cuenta {
+    display: flex;
+    gap: 10px;
+    align-items: flex-start;
+    background: #2a2208;
+    border: 1px solid #6b5410;
+    border-radius: 12px;
+    padding: 12px 14px;
+    font-size: 0.85rem;
+    color: #ffe08a;
+    line-height: 1.4;
+}
+.rev-aviso-cuenta i { color: #FFC107; margin-top: 2px; }
+.men-cliente { color: #9ec9e8 !important; }
+.men-cliente i { margin-right: 6px; }

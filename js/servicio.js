@@ -776,6 +776,128 @@ const Servicio = (() => {
     }
 
     /* ------------------------------------------------------------
+       LO QUE EL COMENSAL ELIGE DE SU PLATO
+
+       El comensal pide lo mismo que le pediría al mesero: sin arroz,
+       solo con patacones y ensalada, la carne a término medio, el mixto
+       de pollo y chuleta, la menestra de lenteja, este para llevar. Y le
+       llega a la cocina igual que si lo hubiera escrito el mesero.
+
+       UNA SOLA REGLA PARA LOS DOS LADOS. La carta la usa para saber qué
+       ofrecer en cada plato, y la comanda para limpiar lo que llega del
+       celular del cliente —que se puede cambiar a mano— antes de que
+       entre a ninguna pantalla: lo que el plato no admite se cae, el
+       nombre y el precio salen de la carta, y lo que no se anuncia (los
+       juniors, la tarrina) no se pide desde el celular.
+
+       Lo que se elige es lo mismo que puede marcar el mesero en la hoja
+       del plato, ni más ni menos. No hay nada que la cocina no sepa ya
+       preparar, y el precio no cambia: se quita o se cambia, no se
+       agrega.
+       ------------------------------------------------------------ */
+
+    /** Los términos de la carne, los mismos en la hoja del mesero y en la carta. */
+    const TERMINOS = ['término medio', 'bien cocida', 'jugosa'];
+
+    /** Firebase devuelve las listas como objeto cuando les falta algo. */
+    const comoArreglo = x => Array.isArray(x) ? x.filter(v => v != null)
+                           : (x && typeof x === 'object') ? Object.values(x).filter(v => v != null) : [];
+
+    /**
+     * Lo que se le puede pedir a ese plato. Vacío lo que no aplica: una
+     * cola no tiene acompañantes ni término, una porción de patacones no
+     * se sirve "solo con patacones y ensalada".
+     */
+    function opcionesDe(platoId) {
+        const p = Store.findPlato(platoId);
+        if (!p) return null;
+        return {
+            guarnicion: guarnicionDe(p.id),
+            cambios: cambiosDe(p.id),
+            terminos: p.termino ? TERMINOS.slice() : [],
+            elegir: p.elegir ? { cuantas: p.elegir.cuantas, entre: p.elegir.entre.slice() } : null,
+            menestras: clasesMenestra()
+        };
+    }
+
+    /** ¿Ese plato tiene algo que elegir? Sin esto, el botón "Cambiar" sobra. */
+    function tieneOpciones(platoId) {
+        const o = opcionesDe(platoId);
+        return !!o && (o.guarnicion.length > 0 || o.terminos.length > 0 || !!o.elegir);
+    }
+
+    /**
+     * Lo que pidió el comensal, dejado en lo que la carta permite.
+     *
+     * Devuelve null si el plato no se puede pedir así: no existe, no
+     * tiene precio, o —con `publico`— es de lo que no se anuncia.
+     *
+     * Las carnes de un mixto van completas o no van: con una sola
+     * escogida de dos, el asador no sabría qué otra poner, y adivinarla
+     * sería servirle al cliente lo que no pidió. `faltaElegir` lo dice,
+     * para que alguien las escoja antes de mandarlo.
+     */
+    function eleccionValida(it, opciones) {
+        const op = opciones || {};
+        const p = Store.findPlato((it && (it.platoId || it.id)) || '');
+        if (!p || typeof p.precio !== 'number' || isNaN(p.precio)) return null;
+        if (op.publico) {
+            const cat = categoriaDe(p.id);
+            if (cat && cat.soloMesero) return null;
+        }
+
+        const base = guarnicionDe(p.id);
+        const cambio = cambiosDe(p.id).some(c => c.id === it.cambio) ? it.cambio : '';
+        /* O se le quita algo a como viene, o se sirve de otra forma: las
+           dos juntas dejaban pedidos a medio armar que la cocina tenía que
+           adivinar. Gana la forma de servir. */
+        const sin = cambio ? [] : comoArreglo(it.sin)
+            .filter((g, i, todos) => base.includes(g) && todos.indexOf(g) === i);
+        const termino = p.termino && TERMINOS.includes(it.termino) ? it.termino : '';
+
+        let elegidas = [];
+        let faltaElegir = false;
+        if (p.elegir) {
+            const pedidas = comoArreglo(it.elegidas).filter(id => p.elegir.entre.includes(id));
+            elegidas = pedidas.length === p.elegir.cuantas ? pedidas : [];
+            faltaElegir = !elegidas.length;
+        }
+
+        const limpio = {
+            platoId: p.id,
+            nombre: p.nombre,
+            precio: p.precio,
+            cantidad: Math.max(1, Math.min(50, Math.floor(Number(it.cantidad) || 1))),
+            sin, cambio, termino, elegidas,
+            llevar: !!(op.llevar || it.llevar === true)
+        };
+        /* La menestra solo la dice el plato que sale con ella: si se pidió
+           sin menestra, o con patacones, la clase que trajera ya no
+           significa nada. */
+        if (it.menestra && pideMenestra(limpio) && claseValida(it.menestra)) limpio.menestra = it.menestra;
+        if (faltaElegir) limpio.faltaElegir = true;
+        return limpio;
+    }
+
+    /**
+     * Lo que se eligió, en palabras: "Pollo Asado + Chuleta", "sin arroz",
+     * "término medio", "para llevar", "menestra de lenteja". Sin HTML:
+     * cada pantalla lo escapa y lo pinta a su manera.
+     */
+    function detalleDe(it) {
+        const partes = [];
+        const eleg = comoArreglo(it && it.elegidas);
+        if (eleg.length) partes.push(eleg.map(id => (Store.findPlato(id) || {}).nombre || id).join(' + '));
+        if (it.cambio) partes.push(comoSeSirve(it) || it.cambio);
+        const sin = comoArreglo(it.sin);
+        if (sin.length) partes.push(sin.map(g => 'sin ' + (((typeof GUARNICIONES !== 'undefined' && GUARNICIONES) || {})[g] || g)).join(' · '));
+        if (it.termino) partes.push(it.termino);
+        if (it.llevar) partes.push('para llevar');
+        if (it.menestra && claseValida(it.menestra)) partes.push('menestra de ' + nombreMenestra(it.menestra));
+        return partes;
+    }
+
+    /* ------------------------------------------------------------
        CUÁNTO ARROZ HAY QUE TENER LISTO
 
        El problema de siempre: las proteínas salen y el arroz sigue
@@ -1238,12 +1360,15 @@ const Servicio = (() => {
      * La cuenta con la que anotar. Para una mesa, la suya. Para llevar,
      * la que tenga ese nombre — y si no existe, una nueva.
      */
-    function abrirSesion(mesa, nombre) {
+    /* `id` sirve para abrirla con un número ya escogido: el pedido del
+       comensal apunta su cuenta en la nube antes de que la cuenta exista
+       (ver aceptarPedidoQR). */
+    function abrirSesion(mesa, nombre, id) {
         const ya = mesa ? sesionDeMesa(mesa) : (nombre ? llevarPorNombre(nombre) : null);
         if (ya) return ya;
 
         const sesion = {
-            id: nuevoId(), mesa: mesa || 0, nombre: String(nombre || '').trim(),
+            id: id || nuevoId(), mesa: mesa || 0, nombre: String(nombre || '').trim(),
             abierta: true, creado: Date.now(), cerrado: null
         };
         const todas = getSesiones();
@@ -1444,7 +1569,7 @@ const Servicio = (() => {
         return limpio;
     });
 
-    function enviarComanda({ mesa, nombre, items, nota, origen, sesion: sesionId, menestra }) {
+    function enviarComanda({ mesa, nombre, items, nota, origen, sesion: sesionId, menestra, sesionNueva }) {
         if (!items || !items.length) return null;
 
         /* Lo que se agrega a una tanda ya servida se pega a la cuenta de
@@ -1459,7 +1584,7 @@ const Servicio = (() => {
         const pedida = sesionId ? getSesiones()[sesionId] : null;
         const sesion = (pedida && pedida.abierta)
             ? pedida
-            : abrirSesion(mesa, nombre || (pedida && pedida.nombre) || '');
+            : abrirSesion(mesa, nombre || (pedida && pedida.nombre) || '', sesionNueva && !pedida ? sesionId : undefined);
         // La letra se cuenta sobre la CUENTA: si la mesa quedó con dos
         // sesiones abiertas, sus tandas siguen siendo M3, M3b, M3c y no
         // dos series que empiezan de cero y se pisan.
@@ -3023,13 +3148,31 @@ const Servicio = (() => {
 
     const HORA_DEL_SERVIDOR = { '.sv': 'timestamp' };
 
-    /** Lo que se guarda de cada plato: lo justo, como en la bandeja. */
-    const platosDelComensal = items => (items || []).map(it => ({
-        platoId: it.platoId || it.id,
-        nombre: String(it.nombre || '').slice(0, 79),
-        precio: Number(it.precio) || 0,
-        cantidad: Number(it.cantidad) || 1
-    }));
+    /**
+     * Lo que se guarda de cada plato: el plato, cuántos, y lo que el
+     * comensal eligió de él. Con las medidas que piden las reglas: si
+     * algo se pasa, la nube rechaza el pedido entero, así que se recorta
+     * aquí. Lo que significa cada cosa lo vuelve a mirar el mesero al
+     * aceptarlo (ver eleccionValida): de aquí no sale nada sin revisar.
+     */
+    const texto = (v, max) => String(v == null ? '' : v).slice(0, max);
+    const platosDelComensal = items => (items || []).slice(0, 60).map(it => {
+        const plato = {
+            platoId: texto(it.platoId || it.id, 39),
+            nombre: texto(it.nombre, 79),
+            precio: Math.max(0, Math.min(999, Number(it.precio) || 0)),
+            cantidad: Math.max(1, Math.min(50, Math.floor(Number(it.cantidad) || 1)))
+        };
+        const sin = comoArreglo(it.sin).filter(g => typeof g === 'string' && g).slice(0, 6).map(g => texto(g, 19));
+        if (sin.length) plato.sin = sin;
+        if (it.cambio)  plato.cambio  = texto(it.cambio, 19);
+        if (it.termino) plato.termino = texto(it.termino, 29);
+        const eleg = comoArreglo(it.elegidas).filter(e => typeof e === 'string' && e).slice(0, 6).map(e => texto(e, 39));
+        if (eleg.length) plato.elegidas = eleg;
+        if (it.menestra) plato.menestra = texto(it.menestra, 19);
+        if (it.llevar === true) plato.llevar = true;
+        return plato;
+    });
 
     /** Firebase devuelve las listas como objeto en cuanto les falta algo. */
     const comoLista = x => Array.isArray(x) ? x.filter(Boolean) : Object.values(x || {}).filter(Boolean);
@@ -3041,7 +3184,45 @@ const Servicio = (() => {
      * código: las reglas solo dejan crearlo una vez, y si ya está allá
      * es que el primer intento sí llegó.
      */
-    async function crearPedidoQR({ tipo, mesa, nombre, items, nota, codigo }) {
+    /*
+     * PEDIR MÁS DESDE EL MISMO CELULAR, SIN VOLVER A ESCANEAR.
+     *
+     * El mesero ya escaneó una vez, parado delante de esa mesa. Con el
+     * primer pedido, el celular del comensal guardó una LLAVE propia
+     * (`llave`): 128 bits al azar que se apuntan en `pases/<llave>` junto
+     * al código del pedido, en la misma escritura. Cuando el mesero acepta
+     * ese pedido, la llave sirve de pase: lo que se pida después le aparece
+     * solo en la comanda, ya con su mesa, y el mesero lo acepta de un
+     * toque. Sigue sin llegar a la cocina hasta que alguien del local lo
+     * acepta, el precio lo sigue poniendo la carta, y lo que se acabó se
+     * sigue recortando: lo único que se ahorra es la caminata a escanear.
+     *
+     * LA LLAVE NO ES EL CÓDIGO DEL QR, a propósito. El QR se enseña en la
+     * pantalla y lo puede escanear cualquiera que esté cerca; si sirviera
+     * de pase, el de la mesa de al lado podría pedir y llamar a nombre de
+     * otra mesa. La llave no sale nunca en pantalla: vive en ese celular.
+     *
+     * Las reglas cumplen lo demás en el servidor:
+     *   · la llave solo se crea junto con un pedido nuevo, sin pase: nadie
+     *     la cuelga de un pedido ajeno;
+     *   · el pedido de su llave tiene que estar aceptado, ser de las
+     *     últimas seis horas y su cuenta seguir abierta: cobrada la mesa,
+     *     ese celular ya no pide —ni desde la casa—;
+     *   · un pedido esperando por celular a la vez, y siempre con su aviso
+     *     al mesero: no se le puede llenar la pantalla;
+     *   · y la hora de pedir, la misma de siempre.
+     *
+     * `reemplaza` es el código de un pedido que todavía espera y que el
+     * comensal quiere cambiar: se cancela EN LA MISMA ESCRITURA en que
+     * nace el nuevo. O las dos cosas o ninguna, así el mesero nunca tiene
+     * delante dos versiones del mismo pedido.
+     *
+     * `motivo` cuando no sale: 'negado' (fuera de hora), 'pase-vencido'
+     * (la cuenta se cerró o pasó demasiado), 'espera' (ya hay uno de este
+     * celular esperando), 'ya-aceptado' (el que se quería cambiar ya lo
+     * aceptaron), 'no-salio' (la red).
+     */
+    async function crearPedidoQR({ tipo, mesa, nombre, items, nota, codigo, pase, reemplaza, llave }) {
         const c = codigo || codigoSeguro(16);
         const llevar = tipo === 'llevar';
 
@@ -3054,18 +3235,47 @@ const Servicio = (() => {
             estado: 'pendiente'
         };
         if (llevar) pedido.nombre = String(nombre || '').trim().slice(0, 39);
+        const conPase = FORMA_CODIGO.test(String(pase || ''));
+        if (conPase) pedido.pase = pase;
 
         if (!Red.activo || !Red.todoONada) return { ok: false, motivo: 'sin-nube', codigo: c };
 
-        const r = await Red.todoONada({ ['pedidosqr/' + c]: pedido });
-        if (r && r.ok) return { ok: true, codigo: c };
+        const rutas = { ['pedidosqr/' + c]: pedido };
+        if (conPase) rutas[`servicio/clientes/${pase}/pedido`] = { codigo: c, cuando: HORA_DEL_SERVIDOR };
+        // El primer pedido deja apuntada la llave de este celular (ver arriba)
+        const conLlave = !conPase && FORMA_CODIGO.test(String(llave || '')) && llave !== c;
+        if (conLlave) rutas['pases/' + llave] = { codigo: c };
+        const cambia = FORMA_CODIGO.test(String(reemplaza || '')) && reemplaza !== c;
+        if (cambia) rutas[`pedidosqr/${reemplaza}/estado`] = 'cancelado';
+
+        const r = await Red.todoONada(rutas);
+        if (r && r.ok) return { ok: true, codigo: c, llave: conLlave ? llave : '' };
 
         // ¿Llegó el intento anterior y lo que se perdió fue la respuesta?
         const ya = await Red.leer('pedidosqr/' + c, false);
-        if (ya && ya.estado) return { ok: true, codigo: c };
+        if (ya && ya.estado) return { ok: true, codigo: c, llave: conLlave ? llave : '' };
 
-        return { ok: false, codigo: c,
-                 motivo: r && (r.status === 401 || r.status === 403) ? 'negado' : 'no-salio' };
+        if (!(r && (r.status === 401 || r.status === 403))) return { ok: false, codigo: c, motivo: 'no-salio' };
+
+        /* La nube dijo que no. Se mira por qué, para decirlo en cristiano:
+           no es lo mismo "ya cerramos" que "tu mesa ya pagó". */
+        if (!horaDePedir().ok) return { ok: false, codigo: c, motivo: 'negado' };
+        if (cambia) {
+            const viejo = await Red.leer('pedidosqr/' + reemplaza, false);
+            if (viejo && viejo.estado === 'aceptado') return { ok: false, codigo: c, motivo: 'ya-aceptado' };
+        }
+        if (conPase) {
+            const mio = await Red.leer('servicio/clientes/' + pase, false);
+            const espera = mio && mio.pedido && mio.pedido.codigo && mio.pedido.codigo !== reemplaza
+                ? await Red.leer('pedidosqr/' + mio.pedido.codigo + '/estado', false) : null;
+            if (espera === 'pendiente') return { ok: false, codigo: c, motivo: 'espera' };
+            return { ok: false, codigo: c, motivo: 'pase-vencido' };
+        }
+        /* Dentro de la hora y sin pase de por medio, la nube no tendría
+           por qué decir que no: o las reglas nuevas no se publicaron, o
+           algo del pedido no cabe. Decirle "fuera de horario" sería
+           mentirle; se le dice la verdad, que llame al mesero. */
+        return { ok: false, codigo: c, motivo: 'rechazado-nube' };
     }
 
     /**
@@ -3074,7 +3284,7 @@ const Servicio = (() => {
      */
     function estadoDe(p, vida) {
         if (!p) return 'no-existe';
-        if (p.estado === 'aceptado' || p.estado === 'rechazado') return p.estado;
+        if (p.estado === 'aceptado' || p.estado === 'rechazado' || p.estado === 'cancelado') return p.estado;
         if (typeof p.creado === 'number' && Date.now() - p.creado > vida) return 'vencido';
         return 'pendiente';
     }
@@ -3086,10 +3296,49 @@ const Servicio = (() => {
     }
 
     /**
+     * Lo que el comensal necesita saber de su pedido: en qué va y, si se
+     * aceptó, en qué mesa quedó, cuánto se cobra y lo que no salió. Con
+     * eso se le dice la verdad: "no había costilla, el resto va a la
+     * cocina", y no un "aceptado" a secas cuando faltó algo.
+     */
+    async function leerPedidoQR(codigo) {
+        if (!FORMA_CODIGO.test(String(codigo || ''))) return { estado: 'no-existe' };
+        const p = await Red.leer('pedidosqr/' + codigo, false);
+        if (p === undefined) return undefined;
+        return {
+            estado: estadoDe(p, VIDA_QR),
+            mesaFinal: p && typeof p.mesaFinal === 'number' ? p.mesaFinal : null,
+            total: p && typeof p.total === 'number' ? p.total : null,
+            fuera: (p && typeof p.fuera === 'string') ? p.fuera : '',
+            resuelto: p && typeof p.resuelto === 'number' ? p.resuelto : null
+        };
+    }
+
+    /**
+     * El comensal retira su pedido mientras nadie lo ha aceptado. Las
+     * reglas le dejan solo esto: pasarlo de "pendiente" a "cancelado".
+     * Si el mesero se adelantó, contesta 'aceptado' y no toca nada.
+     */
+    async function cancelarPedidoQR(codigo) {
+        if (!FORMA_CODIGO.test(String(codigo || ''))) return { ok: false, motivo: 'no-existe' };
+        if (!Red.activo || !Red.todoONada) return { ok: false, motivo: 'sin-nube' };
+        const r = await Red.todoONada({ [`pedidosqr/${codigo}/estado`]: 'cancelado' });
+        if (r && r.ok) return { ok: true };
+        const ahora = await Red.leer('pedidosqr/' + codigo, false);
+        if (ahora === undefined) return { ok: false, motivo: 'sin-red' };
+        if (ahora && ahora.estado === 'cancelado') return { ok: true };
+        return { ok: false, motivo: estadoDe(ahora, VIDA_QR) };
+    }
+
+    /**
      * El mesero escaneó un QR: qué pedido es y si todavía se puede aceptar.
      *
      * `motivo`: 'invalido' (no es un código de este sistema), 'sin-red',
-     * 'no-existe', 'aceptado', 'rechazado' o 'vencido'.
+     * 'no-existe', 'aceptado', 'rechazado', 'cancelado' o 'vencido'.
+     *
+     * Si es de un celular que ya pidió antes, trae `cuenta`: la cuenta a
+     * la que se suma —la que apuntó el mesero al aceptar el primero—, o
+     * `cuenta: null` si este celular no la conoce o ya se cerró.
      */
     async function abrirPedidoQR(codigo) {
         if (!FORMA_CODIGO.test(String(codigo || ''))) return { ok: false, motivo: 'invalido' };
@@ -3102,7 +3351,43 @@ const Servicio = (() => {
         const estado = estadoDe(p, VIDA_QR);
         if (estado !== 'pendiente') return { ok: false, motivo: estado, por: p && p.por, pedido: p };
 
-        return { ok: true, pedido: Object.assign({}, p, { codigo, items: comoLista(p.items) }) };
+        const pedido = Object.assign({}, p, { codigo, items: comoLista(p.items) });
+        if (FORMA_CODIGO.test(String(p.pase || ''))) {
+            const pase = await leerPase(p.pase);
+            pedido.cuenta = cuentaDelPase(pase);
+            pedido.paseMesa = pase && typeof pase.mesaFinal === 'number' ? pase.mesaFinal : null;
+        }
+        return { ok: true, pedido };
+    }
+
+    /* Los pases ya leídos, por llave. Un pedido aceptado no cambia —la
+       regla no deja tocar la cuenta que se apuntó—, así que basta leerlo
+       una vez. */
+    const pasesLeidos = {};
+
+    /** De la llave de un celular, el pedido que la abrió: con su cuenta y su mesa. */
+    async function leerPase(llave) {
+        if (!FORMA_CODIGO.test(String(llave || ''))) return null;
+        if (pasesLeidos[llave]) return pasesLeidos[llave];
+        const apunte = await Red.leer('pases/' + llave, true);
+        const cod = apunte && apunte.codigo;
+        if (!FORMA_CODIGO.test(String(cod || ''))) return null;
+        const p = await Red.leer('pedidosqr/' + cod, true);
+        if (p && p.estado === 'aceptado') pasesLeidos[llave] = Object.assign({}, p, { codigo: cod });
+        return p ? Object.assign({}, p, { codigo: cod }) : null;
+    }
+
+    /**
+     * La cuenta a la que va lo que pide ese celular: la que apuntó el
+     * mesero al aceptar su primer pedido. Se busca por la cuenta y no por
+     * la mesa, así sigue a la gente si se cambian de mesa, y no se le
+     * cuelga a los que se sentaron después en esa misma mesa.
+     */
+    function cuentaDelPase(pase) {
+        if (!pase || pase.estado !== 'aceptado' || typeof pase.sesion !== 'string') return null;
+        const s = getSesiones()[pase.sesion];
+        if (!s || !s.abierta) return null;
+        return { sesion: s.id, mesa: s.mesa || 0, nombre: s.nombre || '' };
     }
 
     /**
@@ -3117,14 +3402,14 @@ const Servicio = (() => {
      * en la nube, el mesero lo tiene delante y puede volver a tocar.
      * Darlo por aceptado sin saberlo es la puerta del pedido doble.
      */
-    async function resolverEnNube(rama, estado) {
+    async function resolverEnNube(rama, estado, extra) {
         if (!Red.activo) return { ok: false, motivo: 'sin-nube' };
         if (!puedeAnotar()) return { ok: false, motivo: 'sin-permiso' };
 
         const toma = nuevoId();
-        const r = await Red.enviar(rama, {
+        const r = await Red.enviar(rama, Object.assign({
             estado, resuelto: HORA_DEL_SERVIDOR, por: miCorreo() || '', toma
-        }, 'PATCH');
+        }, extra || {}), 'PATCH');
         if (r && r.ok) return { ok: true };
 
         const ahora = await Red.leer(rama, true);
@@ -3144,27 +3429,201 @@ const Servicio = (() => {
      * `mesa` es la que dice el mesero, no la del comensal. `platos` ya
      * viene con lo que se preguntó al aceptar (de qué es la menestra) y
      * con el "para llevar" puesto.
+     *
+     * `sesion` es la cuenta a la que se suma un pedido de un celular que
+     * ya había pedido (ver cuentaDelPase). `fuera` es lo que no salió
+     * —se acabó—, dicho en palabras para el comensal.
+     *
+     * AL ACEPTAR SE APUNTA LA CUENTA EN EL PEDIDO. Es lo que convierte su
+     * código en el pase de ese celular: con él, lo siguiente que pida se
+     * suma a esa misma cuenta sin escanear, y deja de servir en cuanto se
+     * cobra. Se decide ANTES de mandar la comanda, para poder apuntarla
+     * en la misma escritura que dice "aceptado".
      */
-    async function aceptarPedidoQR(codigo, { mesa, nombre, platos, menestra, nota }) {
-        const llevar = !mesa;
-        if (llevar && !String(nombre || '').trim()) return { ok: false, motivo: 'sin-nombre' };
+    async function aceptarPedidoQR(codigo, { mesa, nombre, platos, menestra, nota, sesion, fuera }) {
+        const pedida = sesion ? getSesiones()[sesion] : null;
+        const cuenta = pedida && pedida.abierta ? pedida : null;
+        const mesaFinal = cuenta ? (cuenta.mesa || 0) : (Number(mesa) || 0);
+        const llevar = !mesaFinal;
+        const quien = cuenta ? (cuenta.nombre || '') : String(nombre || '').trim();
+        if (llevar && !quien) return { ok: false, motivo: 'sin-nombre' };
         if (!platos || !platos.length) return { ok: false, motivo: 'sin-platos' };
 
-        const r = await resolverEnNube('pedidosqr/' + codigo, 'aceptado');
+        /* La cuenta que va a llevar: la del pase, la que ya tiene esa mesa
+           o ese nombre, o una nueva con su número ya escogido. */
+        const yaAbierta = cuenta || (llevar ? llevarPorNombre(quien) : sesionDeMesa(mesaFinal));
+        const sesionId = yaAbierta ? yaAbierta.id : nuevoId();
+
+        // Lo que se le va a cobrar, con la tarrina que le toque
+        const copia = normalizarItems(platos);
+        ajustarTarrinas(copia);
+
+        const r = await resolverEnNube('pedidosqr/' + codigo, 'aceptado', {
+            sesion: sesionId,
+            mesaFinal,
+            total: Math.round(totalDe(copia) * 100) / 100,
+            fuera: String(fuera || '').slice(0, 299)
+        });
         if (!r.ok) return r;
 
         const comanda = enviarComanda({
-            mesa: llevar ? 0 : mesa,
-            nombre: llevar ? String(nombre).trim() : '',
+            mesa: mesaFinal,
+            nombre: llevar ? quien : '',
             items: platos,
             nota: nota || '',
             origen: 'cliente',
-            menestra
+            menestra,
+            sesion: sesionId,
+            sesionNueva: !yaAbierta
         });
         return { ok: true, comanda };
     }
 
     const rechazarPedidoQR = codigo => resolverEnNube('pedidosqr/' + codigo, 'rechazado');
+
+    /* ============================================================
+       LO QUE PIDEN LAS MESAS DESDE SU CELULAR
+
+       Con la mesa ya aceptada, el celular del comensal puede pedir más,
+       llamar al mesero o pedir la cuenta sin que nadie camine hasta él a
+       escanear. Le llega al mesero aquí: en una lista, con su mesa, y
+       sonando. Nada de esto va a la cocina solo — el pedido de más se
+       acepta de un toque, igual que uno escaneado, y la llamada es eso,
+       una llamada.
+
+       Va en la ronda de cada seis segundos y no en un canal propio: las
+       conexiones son lo escaso, y un "tráeme la cuenta" aguanta seis
+       segundos.
+
+       LA LLAMADA NO SE BORRA AL ATENDERLA. Se apunta a cuál se respondió
+       (`visto`): un borrado que sale tarde, con la red del local, podría
+       llevarse una llamada nueva que entró justo detrás. Y se apaga sola
+       a los tres minutos, como las de la cocina: un aviso que hay que
+       apagar es un aviso que alguien se olvida de apagar.
+       ============================================================ */
+
+    const DURA_LLAMADA_MESA = 3 * 60 * 1000;
+
+    let clientes = {};            // lo que trae servicio/clientes: { pase: { pedido, llama, visto } }
+    const deMas = {};             // código -> pedido de más ya leído
+    const vistosAqui = {};        // pase -> la llamada a la que ESTE celular ya respondió
+
+    /** Se trae lo de las mesas y, uno detrás de otro, lo que falta saber de cada una. */
+    async function refrescarClientes() {
+        const leido = await Red.leer('servicio/clientes', true);
+        if (leido === undefined) return;         // no se pudo: se queda lo que había
+        clientes = (leido && typeof leido === 'object') ? leido : {};
+
+        /* Solo se pregunta por lo que puede estar esperando: un pedido de
+           la última media hora —después vence— o una llamada de los
+           últimos tres minutos. Lo demás es la historia de la noche, y
+           leerla entera cada vez que se abre la comanda sería pedir
+           cincuenta cosas para enseñar ninguna. */
+        const ahora = Date.now();
+        for (const pase of Object.keys(clientes)) {
+            if (!FORMA_CODIGO.test(pase)) continue;
+            const c = clientes[pase] || {};
+            const cod = c.pedido && c.pedido.codigo;
+            const pedidoVivo = !!cod && FORMA_CODIGO.test(cod) && ahora - (Number(c.pedido.cuando) || 0) < VIDA_QR &&
+                               !(deMas[cod] && estadoDe(deMas[cod], VIDA_QR) !== 'pendiente');
+            const llamadaViva = !!c.llama && ahora - (Number(c.llama.cuando) || 0) < DURA_LLAMADA_MESA &&
+                                c.visto !== c.llama.cuando;
+            if (!pedidoVivo && !llamadaViva) continue;
+            if (!pasesLeidos[pase]) await leerPase(pase);
+            /* Lo resuelto ya no cambia; lo que espera, sí —otro celular lo
+               pudo aceptar—, así que se vuelve a mirar. Son uno o dos. */
+            if (pedidoVivo) {
+                const d = await Red.leer('pedidosqr/' + cod, true);
+                if (d) deMas[cod] = d;
+            }
+        }
+    }
+
+    /** "Mesa 5", "Ana · para llevar": dónde está quien pide. */
+    function dondeDe(pase, cuenta) {
+        if (cuenta) return cuenta.mesa ? 'Mesa ' + cuenta.mesa : (cuenta.nombre || 'Para llevar') + ' · para llevar';
+        const p = pasesLeidos[pase];
+        return p && p.mesaFinal ? 'Mesa ' + p.mesaFinal : 'Un cliente';
+    }
+
+    /**
+     * Lo que está esperando al mesero: los pedidos de más sin resolver y
+     * las llamadas vivas que nadie atendió. Lo más viejo primero.
+     */
+    function getDesdeLasMesas() {
+        const pedidos = [], llamadas = [];
+        Object.keys(clientes || {}).forEach(pase => {
+            const c = clientes[pase] || {};
+            const cuenta = cuentaDelPase(pasesLeidos[pase]);
+
+            const cod = c.pedido && c.pedido.codigo;
+            const d = cod && deMas[cod];
+            if (d && estadoDe(d, VIDA_QR) === 'pendiente') {
+                const items = comoLista(d.items);
+                pedidos.push({
+                    codigo: cod, pase, cuenta, donde: dondeDe(pase, cuenta),
+                    cuando: d.creado || 0, items,
+                    total: items.reduce((s, it) => s + (Number(it.precio) || 0) * (Number(it.cantidad) || 0), 0)
+                });
+            }
+
+            /* Una llamada de una cuenta que ya no está abierta —se cobró
+               mientras sonaba— ya no pide nada: no se enseña. */
+            const l = c.llama;
+            if (l && typeof l.cuando === 'number' && cuenta &&
+                Date.now() - l.cuando < DURA_LLAMADA_MESA &&
+                c.visto !== l.cuando && vistosAqui[pase] !== l.cuando) {
+                llamadas.push({ pase, que: l.que === 'cuenta' ? 'cuenta' : 'mesero',
+                                cuando: l.cuando, cuenta, donde: dondeDe(pase, cuenta) });
+            }
+        });
+        pedidos.sort((a, b) => a.cuando - b.cuando);
+        llamadas.sort((a, b) => a.cuando - b.cuando);
+        return { pedidos, llamadas };
+    }
+
+    /** "Ya voy": se apunta a qué llamada se respondió, y se deja de enseñar. */
+    function atenderLlamada(pase) {
+        const c = clientes[pase];
+        if (!c || !c.llama || typeof c.llama.cuando !== 'number') return;
+        vistosAqui[pase] = c.llama.cuando;
+        c.visto = c.llama.cuando;
+        encolar(`servicio/clientes/${pase}`, { visto: c.llama.cuando }, 'PATCH');
+        alCambiar();
+    }
+
+    /** Lo que este celular acaba de resolver deja de salir en la lista sin esperar la ronda. */
+    function yaResuelto(codigo, estado) {
+        if (deMas[codigo]) deMas[codigo] = Object.assign({}, deMas[codigo], { estado });
+    }
+
+    /* ---------- Desde el celular del comensal ---------- */
+
+    /**
+     * Llamar al mesero o pedir la cuenta. `motivo`: 'espera' (acaba de
+     * llamar: un minuto entre una y otra), 'pase-vencido' (la cuenta se
+     * cerró), 'no-salio' (la red).
+     */
+    async function llamarDesdeLaMesa(pase, que) {
+        if (!FORMA_CODIGO.test(String(pase || ''))) return { ok: false, motivo: 'pase-vencido' };
+        if (que !== 'mesero' && que !== 'cuenta') return { ok: false, motivo: 'no-salio' };
+        if (!Red.activo || !Red.todoONada) return { ok: false, motivo: 'sin-nube' };
+
+        const r = await Red.todoONada({ [`servicio/clientes/${pase}/llama`]: { que, cuando: HORA_DEL_SERVIDOR } });
+        if (r && r.ok) return { ok: true };
+        if (!(r && (r.status === 401 || r.status === 403))) return { ok: false, motivo: 'no-salio' };
+
+        const mio = await Red.leer('servicio/clientes/' + pase, false);
+        const reciente = mio && mio.llama && typeof mio.llama.cuando === 'number' &&
+                         Math.abs(Date.now() - mio.llama.cuando) < 75 * 1000;
+        return { ok: false, motivo: reciente ? 'espera' : 'pase-vencido' };
+    }
+
+    /** Lo de este celular: si su llamada ya la vio el mesero, si su pedido de más espera. */
+    async function leerMiMesa(pase) {
+        if (!FORMA_CODIGO.test(String(pase || ''))) return null;
+        return Red.leer('servicio/clientes/' + pase, false);
+    }
 
     /* ============================================================
        A DOMICILIO, POR UN ENLACE QUE DA EL GERENTE
@@ -3750,10 +4209,19 @@ const Servicio = (() => {
            escaso, y un pedido que espera aceptación aguanta seis segundos. */
         const domicilio = !soloMesas && puedeAnotar();
 
+        /* Lo que piden las mesas desde su celular, solo en la comanda: es
+           la pantalla del que lo atiende. Va en el MISMO carril que la
+           bandeja, una pregunta detrás de la otra, para no abrir una
+           conexión más: siguen siendo cuatro a la vez, como antes. */
+        const deLasMesas = domicilio && modoActual !== 'panel';
+        const bandeja = soloMesas ? Promise.resolve(undefined)
+            : (deLasMesas ? refrescarClientes().catch(() => {}) : Promise.resolve())
+                .then(() => Red.leer('servicio/entrantes', true));
+
         const [ses, pag, ent, dom] = await Promise.all([
             Red.leer('servicio/sesiones',  true),
             cobros    ? Red.leer('servicio/pagos',     true) : Promise.resolve(undefined),
-            soloMesas ? Promise.resolve(undefined) : Red.leer('servicio/entrantes', true),
+            bandeja,
             domicilio ? Red.leer('domicilio/pedidos', true) : Promise.resolve(undefined)
         ]);
 
@@ -3768,8 +4236,11 @@ const Servicio = (() => {
         alCambiar();
     }
 
+    let modoActual = null;
+
     function iniciar(cb, modo) {
         alCambiar = cb || (() => {});
+        modoActual = modo || null;
         vaciarCola();
 
         if (!Red.activo) return;
@@ -3913,7 +4384,11 @@ const Servicio = (() => {
                               no tienen por qué quedarse de una noche a
                               otra. Los enlaces sí se quedan: caducan solos
                               y el gerente los ve en su pestaña. */
-                           'pedidosqr', 'domicilio/pedidos'];
+                           'pedidosqr', 'domicilio/pedidos',
+                           /* Lo que pidieron las mesas desde su celular,
+                              y las llaves de esos celulares: sin sus
+                              pedidos ya no abren nada. */
+                           'servicio/clientes', 'pases'];
 
             /* LAS SIETE DE UN SOLO GOLPE, Y O SE VAN TODAS O NINGUNA.
 
@@ -3951,6 +4426,7 @@ const Servicio = (() => {
         write(K.revisar, {});
         entrantes = {};
         domicilios = {};
+        clientes = {};
 
         alCambiar();
         return true;
@@ -4032,6 +4508,11 @@ const Servicio = (() => {
         horaDePedir, soltarCerrojo,
         // el pedido del comensal con su QR
         crearPedidoQR, estadoPedidoQR, abrirPedidoQR, aceptarPedidoQR, rechazarPedidoQR, codigoSeguro,
+        leerPedidoQR, cancelarPedidoQR, leerPase, cuentaDelPase,
+        // lo que el comensal elige de su plato, la misma regla en la carta y en la comanda
+        TERMINOS, opcionesDe, tieneOpciones, eleccionValida, detalleDe, comoArreglo,
+        // lo que piden las mesas desde su celular, sin escanear otra vez
+        refrescarClientes, getDesdeLasMesas, atenderLlamada, yaResuelto, llamarDesdeLaMesa, leerMiMesa,
         // a domicilio, por un enlace del gerente
         leerEnlace, estadoEnlace, enviarDomicilio, estadoDomicilio, getDomicilios,
         aceptarDomicilio, rechazarDomicilio, crearEnlace, listarEnlaces, revocarEnlace, cierreDeHoy,

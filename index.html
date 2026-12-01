@@ -39,9 +39,9 @@
     <link rel="preload" href="fonts/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/poppins-700.woff2" as="font" type="font/woff2" crossorigin>
 
-    <link rel="stylesheet" href="css/fuentes.css?v=202611180224">
-    <link rel="stylesheet" href="css/iconos.css?v=202611180224">
-    <link rel="stylesheet" href="css/style.css?v=202611180224">
+    <link rel="stylesheet" href="css/fuentes.css?v=202612011609">
+    <link rel="stylesheet" href="css/iconos.css?v=202612011609">
+    <link rel="stylesheet" href="css/style.css?v=202612011609">
 </head>
 
 <body>
@@ -107,9 +107,11 @@
                 <div id="cart-items"></div>
                 <div id="cart-sugerencias"></div>
 
+                <!-- Sin arroz, término, las carnes del mixto… se escogen en
+                     cada plato con "Cambiar". La nota es para lo demás. -->
                 <label class="campo">
                     <span>Nota para la cocina <em>(opcional)</em></span>
-                    <textarea id="pedido-nota" rows="2" placeholder="Ej: sin ensalada, término medio…"></textarea>
+                    <textarea id="pedido-nota" rows="2" maxlength="299" placeholder="Ej: la ensalada aparte, sin cebolla…"></textarea>
                 </label>
             </div>
 
@@ -121,6 +123,27 @@
                 <button class="btn-confirmar" id="cart-confirmar">
                     <i class="fas fa-paper-plane"></i> Listo, enviar mi pedido
                 </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- CÓMO QUIERES ESTE PLATO
+         Lo mismo que se le diría al mesero: sin arroz, solo patacones y
+         ensalada, el término, las carnes del mixto, la menestra, para
+         llevar. El contenido lo pone app.js según el plato. -->
+    <div class="cart-overlay plato-overlay" id="plato-modal" role="dialog" aria-modal="true" aria-labelledby="plato-titulo">
+        <div class="cart-panel plato-panel">
+            <div class="cart-head">
+                <h2 id="plato-titulo" tabindex="-1">Tu plato</h2>
+                <button class="cart-close" data-cerrar-plato aria-label="Cerrar sin cambiar">✕</button>
+            </div>
+            <div class="cart-scroll">
+                <p class="plato-incluye" id="plato-incluye"></p>
+                <div id="plato-cuerpo"></div>
+            </div>
+            <div class="cart-foot">
+                <p class="plato-error" id="plato-error" role="alert"></p>
+                <button class="btn-confirmar" id="plato-listo">Listo</button>
             </div>
         </div>
     </div>
@@ -150,6 +173,12 @@
 
     <!-- Cuando se cierra la pantalla del código, el pedido sigue ahí -->
     <button class="qr-pill" id="qr-pill" hidden></button>
+
+    <!-- MI MESA: con su primer pedido aceptado, el comensal pide más,
+         llama al mesero o pide la cuenta desde aquí, sin código. -->
+    <div class="mesa-overlay mimesa-overlay" id="mimesa-modal" role="dialog" aria-modal="true" aria-labelledby="mimesa-titulo">
+        <div class="mesa-panel mimesa-panel" id="mimesa-panel"></div>
+    </div>
 
     <!-- A DOMICILIO: a quién y a dónde. Lo mínimo para que el pedido
          llegue: nombre, teléfono y la dirección, escrita o de Google Maps. -->
@@ -210,24 +239,20 @@
         </div>
     </div>
 
-    <!-- TRACKER DE PEDIDO -->
-    <div id="order-tracker" class="order-tracker" style="display:none">
+    <!-- EN QUÉ VA EL PEDIDO
+         Solo lo que se sabe: cuándo se aceptó y cuánto suelen tardar esos
+         platos. Esta pantalla no ve la cocina, así que no cuenta lo que
+         pasa adentro. Tocarla abre "mi mesa". -->
+    <div id="order-tracker" class="order-tracker" style="display:none" role="button" tabindex="0" aria-label="Ver mi mesa">
         <div class="tracker-live">
             <span class="tracker-live-dot"></span>
-            <span>En preparación</span>
+            <span id="tracker-donde">Tu pedido</span>
         </div>
         <div class="tracker-status">
             <i id="order-status-icon" class="fas fa-check-circle"></i>
-            <span id="order-status-text">Pedido recibido</span>
+            <span id="order-status-text">Pedido aceptado</span>
         </div>
-        <div class="tracker-dots">
-            <span class="tracker-dot active"></span>
-            <span class="tracker-dot"></span>
-            <span class="tracker-dot"></span>
-            <span class="tracker-dot"></span>
-            <span class="tracker-dot"></span>
-            <span class="tracker-dot"></span>
-        </div>
+        <i class="fas fa-chevron-right tracker-ir" aria-hidden="true"></i>
     </div>
 
     <!-- BOTÓN JUEGOS -->
@@ -303,14 +328,14 @@
         </div>
     </div>
 
-    <script src="js/menu-data.js?v=202611180224"></script>
-    <script src="js/sync.js?v=202611180224"></script>
-    <script src="js/store.js?v=202611180224"></script>
-    <script src="js/servicio.js?v=202611180224"></script>
-    <script src="js/app.js?v=202611180224"></script>
-    <script src="js/pwa.js?v=202611180224"></script>
-    <script src="js/games.js?v=202611180224"></script>
-    <script src="js/tracker.js?v=202611180224"></script>
+    <script src="js/menu-data.js?v=202612011609"></script>
+    <script src="js/sync.js?v=202612011609"></script>
+    <script src="js/store.js?v=202612011609"></script>
+    <script src="js/servicio.js?v=202612011609"></script>
+    <script src="js/app.js?v=202612011609"></script>
+    <script src="js/pwa.js?v=202612011609"></script>
+    <script src="js/games.js?v=202612011609"></script>
+    <script src="js/tracker.js?v=202612011609"></script>
 
 </body>
 

@@ -222,9 +222,11 @@ function verMesas() {
     mostrarVista('mesas');
     $('titulo').textContent = 'Mesas';
     $('volver').hidden = true;
+    pintarDesdeLasMesas();
     pintarEntrantes();
     pintarDomicilios();
     pintarMesas();
+    if (cajaDeLaMesa) cajaDeLaMesa.hidden = true;
 }
 
 /**
@@ -448,6 +450,7 @@ const MOTIVO_QR = {
     'no-existe': 'Ese pedido no existe. Pídele al cliente que lo vuelva a enviar.',
     aceptado:    'Ese pedido ya se aceptó.',
     rechazado:   'Ese pedido ya se rechazó.',
+    cancelado:   'El cliente cambió o retiró este pedido. Pídele que te enseñe el que tiene ahora en su celular.',
     vencido:     'Ese código venció: nadie lo escaneó a tiempo. Pídele al cliente que vuelva a enviar el pedido.',
     'sin-red':   'No se pudo leer el pedido. Revisa la conexión y vuelve a escanear.',
     negado:      'La nube no dejó resolverlo: venció, o esta cuenta no puede aceptar pedidos.',
@@ -470,8 +473,11 @@ async function abrirCodigo(codigo) {
     const p = r.pedido;
     revisando = {
         clase: 'qr', codigo, pedido: p,
-        mesa: p.tipo === 'mesa' ? (Number(p.mesa) || 0) : 0,
-        nombre: p.tipo === 'llevar' ? (p.nombre || '') : ''
+        // De un celular que ya pidió: va a su cuenta, sin escoger mesa
+        cuenta: p.cuenta || null,
+        mesa: p.cuenta ? p.cuenta.mesa : p.tipo === 'mesa' ? (Number(p.mesa) || 0) : 0,
+        nombre: p.cuenta ? p.cuenta.nombre : p.tipo === 'llevar' ? (p.nombre || '') : '',
+        elegidas: {}
     };
     pintarRevision();
 }
@@ -479,7 +485,7 @@ async function abrirCodigo(codigo) {
 function abrirDomicilioRevision(enlace, id) {
     const p = Servicio.getDomicilios().find(x => x.enlace === enlace && x.id === id);
     if (!p) { toast('Ese pedido ya no está.'); return; }
-    revisando = { clase: 'domicilio', enlace, id, pedido: p, mesa: 0, nombre: p.nombre || '' };
+    revisando = { clase: 'domicilio', enlace, id, pedido: p, mesa: 0, nombre: p.nombre || '', elegidas: {} };
     $('hoja-pedido').classList.add('open');
     if (p.estadoVisto !== 'pendiente') { pintarDomicilioResuelto(p); return; }
     pintarRevision();
@@ -503,39 +509,146 @@ function pintarNoSePuede(r, reintentar) {
  * cliente, y lo que viene de ahí se puede cambiar: sin esto, una cola a
  * un centavo entraba a la cuenta a un centavo. Lo que se acabó o ya no
  * está en la carta no sale, y se dice.
+ *
+ * Y CON LO QUE EL CLIENTE ELIGIÓ: sin arroz, término, las carnes del
+ * mixto, para llevar, de qué menestra. Pasa por la misma regla que la
+ * hoja del plato (Servicio.eleccionValida): lo que el plato no admite se
+ * cae solo, y a la cocina le llega como si lo hubiera escrito el mesero.
+ *
+ * `incompletos` son los mixtos a los que les falta escoger carnes —o
+ * cuya carne se acabó mientras tanto—: el asador no sabría qué poner, así
+ * que no se acepta hasta que el mesero las escoge aquí mismo.
+ *
+ * Lo que pide más de lo que queda se recorta a lo que hay, y se dice:
+ * con tres pollos en la nevera, a la cocina no le llegan cinco.
  */
 function platosDeLaRevision() {
-    const llevar = revisando.clase === 'domicilio' || revisando.pedido.tipo === 'llevar';
-    const salen = [], fuera = [], cambiados = [];
+    const llevar = revisando.clase === 'domicilio' || revisando.pedido.tipo === 'llevar' ||
+                   !!(revisando.cuenta && !revisando.cuenta.mesa);
+    const salen = [], fuera = [], cambiados = [], incompletos = [];
+    const elegidas = revisando.elegidas || {};
+    const quedan = {};                       // lo que va quedando de cada producto, pedido a pedido
+    const queda = prod => {
+        if (!(prod in quedan)) { const q = Servicio.quedanDe(prod); quedan[prod] = q === null ? Infinity : q; }
+        return quedan[prod];
+    };
 
-    (revisando.pedido.items || []).forEach(it => {
-        const p = Store.findPlato(it.platoId);
+    (revisando.pedido.items || []).forEach((it, i) => {
+        const pedido = elegidas[i] ? Object.assign({}, it, { elegidas: elegidas[i] }) : it;
+        const limpio = Servicio.eleccionValida(pedido, { llevar, publico: true });
         const cant = Math.max(1, Math.min(50, Math.floor(Number(it.cantidad) || 1)));
-        if (!p || !tienePrecio(p) || !Servicio.sePuedePedir(p.id)) {
+        if (!limpio || !Servicio.sePuedePedir(limpio.platoId)) {
             fuera.push(`${cant} ${it.nombre || it.platoId}`);
             return;
         }
-        if (Number(it.precio) !== p.precio) cambiados.push(p.nombre);
-        salen.push({ platoId: p.id, nombre: p.nombre, precio: p.precio, cantidad: cant, llevar });
+        if (Number(it.precio) !== limpio.precio) cambiados.push(limpio.nombre);
+
+        const p = Store.findPlato(limpio.platoId);
+        if (p.elegir) {
+            const acabada = limpio.elegidas.find(id => !Servicio.sePuedePedir(id));
+            if (limpio.faltaElegir || acabada) {
+                incompletos.push(i);
+                salen.push(Object.assign(limpio, { i, faltaElegir: true,
+                    acabada: acabada ? (Store.findPlato(acabada) || {}).nombre || acabada : '' }));
+                return;
+            }
+        }
+
+        /* Cuántos caben con lo que queda. Un mixto gasta de dos neveras a
+           la vez, así que manda la más corta. */
+        const consumo = Servicio.consumoDe(limpio);
+        let caben = limpio.cantidad;
+        Object.keys(consumo).forEach(prod => {
+            const porUno = consumo[prod] / limpio.cantidad;
+            if (porUno > 0) caben = Math.min(caben, Math.floor(queda(prod) / porUno));
+        });
+        caben = Math.max(0, caben);
+        Object.keys(consumo).forEach(prod => { quedan[prod] = queda(prod) - consumo[prod] / limpio.cantidad * caben; });
+        if (caben < limpio.cantidad) fuera.push(`${limpio.cantidad - caben} ${limpio.nombre}`);
+        if (caben > 0) salen.push(Object.assign(limpio, { i, cantidad: caben }));
     });
-    return { salen, fuera, cambiados, llevar };
+    return { salen, fuera, cambiados, incompletos, llevar };
+}
+
+/** Lo que se manda: sin las marcas de la pantalla, y los de la mesa sin su menestra (va en la cuenta). */
+const paraMandar = platos => platos.map(it => {
+    const { i, faltaElegir, acabada, ...resto } = it;
+    if (Servicio.menestraContada(resto)) delete resto.menestra;
+    return resto;
+});
+
+/** Las carnes de un mixto, para escogerlas aquí si el cliente no pudo. */
+function carnesDeLaRevision(it) {
+    const p = Store.findPlato(it.platoId);
+    if (!p || !p.elegir) return '';
+    const puestas = (revisando.elegidas || {})[it.i] || [];
+    return `
+        <div class="rev-carnes">
+            <span>${it.acabada ? `Se acabó la ${esc(it.acabada)}. ` : ''}Escoge ${p.elegir.cuantas} carnes:</span>
+            <div class="mod-chips">
+                ${p.elegir.entre.map(id => {
+                    const c = Store.findPlato(id);
+                    const veces = puestas.filter(e => e === id).length;
+                    const hay = c && seVende(c);
+                    return `<button class="chip ${veces ? 'on' : ''} ${hay ? '' : 'sin-stock'}" data-rev-eleg="${it.i}|${id}"
+                                ${hay ? '' : 'disabled'}>${esc(c ? c.nombre : id)}${veces > 1 ? ` ×${veces}` : ''}</button>`;
+                }).join('')}
+            </div>
+        </div>`;
+}
+
+/** Tocar una carne del mixto en la revisión: como en la hoja del plato. */
+function elegirEnRevision(i, id) {
+    if (!revisando) return;
+    const it = (revisando.pedido.items || [])[i];
+    const p = it && Store.findPlato(it.platoId);
+    if (!p || !p.elegir) return;
+    revisando.elegidas = revisando.elegidas || {};
+    const ya = revisando.elegidas[i] || [];
+    revisando.elegidas[i] = ya.length >= p.elegir.cuantas ? [id] : ya.concat(id);
+    pintarRevision();
 }
 
 function pintarRevision() {
     const rv = revisando;
     const p = rv.pedido;
-    const { salen, fuera, cambiados } = platosDeLaRevision();
+    const { salen, fuera, cambiados, incompletos, llevar: llevarTodo } = platosDeLaRevision();
     const total = salen.reduce((s, it) => s + it.precio * it.cantidad, 0);
     const min = Math.max(0, Math.round((Date.now() - (p.creado || Date.now())) / 60000));
 
-    const modo = rv.clase === 'domicilio' ? 'domicilio' : p.tipo === 'llevar' ? 'llevar' : 'mesa';
+    /* Un pedido de un celular que ya pidió va a SU cuenta: la mesa no se
+       escoge, porque ya la escogió el mesero al escanear el primero. */
+    const deMas = !!p.pase;
+    const modo = rv.clase === 'domicilio' ? 'domicilio'
+               : rv.cuenta ? (rv.cuenta.mesa ? 'mesa' : 'llevar')
+               : p.tipo === 'llevar' ? 'llevar' : 'mesa';
     const ETIQUETA = { mesa: 'Mesa', llevar: 'Para llevar', domicilio: 'A domicilio' };
-    $('pedido-titulo').textContent = ETIQUETA[modo] === 'Mesa' ? 'Pedido de mesa' : 'Pedido ' + ETIQUETA[modo].toLowerCase();
+    $('pedido-titulo').textContent = deMas ? 'Pide más desde su celular'
+        : ETIQUETA[modo] === 'Mesa' ? 'Pedido de mesa' : 'Pedido ' + ETIQUETA[modo].toLowerCase();
 
     let donde = '';
-    if (modo === 'mesa') {
-        const total = Number(CFG.mesas) || 11;
+    if (rv.cuenta) {
         donde = `
+            <div class="rev-bloque rev-cuenta">
+                <b>${esc(rv.cuenta.mesa ? 'Mesa ' + rv.cuenta.mesa : rv.cuenta.nombre + ' · para llevar')}</b>
+                <span>Se suma a su cuenta. Ya escaneaste su primer pedido: no hace falta volver a la mesa.</span>
+            </div>`;
+    } else if (deMas) {
+        /* Su cuenta ya no está abierta en este celular: o la cobraron —y
+           entonces ese celular ya no tendría que estar pidiendo— o todavía
+           no llega. No se le cuelga a la mesa a ciegas. */
+        donde = `
+            <div class="rev-bloque rev-aviso-cuenta">
+                <i class="fas fa-triangle-exclamation"></i>
+                <span>No encuentro la cuenta de este celular${p.paseMesa ? ` (era la mesa ${Number(p.paseMesa)})` : ''}:
+                      se cobró o todavía no llega a esta pantalla. Si siguen sentados, escoge su mesa; si ya se fueron, recházalo.</span>
+            </div>`;
+    }
+    if (rv.cuenta) {
+        // ya está dicho dónde va
+    } else if (modo === 'mesa') {
+        const total = Number(CFG.mesas) || 11;
+        donde += `
             <div class="rev-bloque">
                 <h3>¿En qué mesa está? <em>Confírmalo mirando la mesa</em></h3>
                 <div class="rev-mesas">
@@ -547,7 +660,7 @@ function pintarRevision() {
             </div>`;
     } else if (modo === 'llevar') {
         const otro = rv.nombre.trim() && Servicio.llevarPorNombre(rv.nombre);
-        donde = `
+        donde += `
             <label class="campo-srv rev-bloque">
                 <span>A nombre de</span>
                 <input type="text" id="rev-nombre" maxlength="30" autocomplete="off" value="${esc(rv.nombre)}">
@@ -575,8 +688,14 @@ function pintarRevision() {
         </div>
         ${donde}
         <div class="rev-bloque">
-            ${salen.map(it => `<div class="rev-linea"><span>${it.cantidad} ${esc(Servicio.nombreInterno(it.platoId, it.nombre))}</span>
-                                <span>${money(it.precio * it.cantidad)}</span></div>`).join('')}
+            ${salen.map(it => {
+                const det = Servicio.detalleDe(it).filter(d => !(llevarTodo && d === 'para llevar'));
+                return `<div class="rev-linea ${it.faltaElegir ? 'incompleta' : ''}">
+                            <span>${it.cantidad} ${esc(Servicio.nombreInterno(it.platoId, it.nombre))}
+                                  ${det.length ? `<small class="rev-det">${esc(det.join(' · '))}</small>` : ''}</span>
+                            <span>${money(it.precio * it.cantidad)}</span></div>
+                        ${it.faltaElegir ? carnesDeLaRevision(it) : ''}`;
+            }).join('')}
             ${fuera.length ? `<p class="rev-nota rev-mal"><i class="fas fa-triangle-exclamation"></i>
                 Se acabó, no se manda: ${esc(fuera.join(', '))}. Díselo al cliente.</p>` : ''}
             ${cambiados.length ? `<p class="rev-nota">Va con el precio de la carta: ${esc(cambiados.join(', '))}.</p>` : ''}
@@ -584,37 +703,53 @@ function pintarRevision() {
             <div class="rev-linea rev-total"><span>Total</span><span>${money(total)}</span></div>
         </div>`;
 
+    const listo = salen.length && !incompletos.length;
     $('pedido-btns').innerHTML = `
         <button class="rev-rechazar" data-rev-rechazar>Rechazar</button>
-        <button class="rev-aceptar" data-rev-aceptar ${salen.length ? '' : 'disabled'}>
-            <i class="fas fa-check"></i> Aceptar y enviar</button>`;
+        <button class="rev-aceptar" data-rev-aceptar ${listo ? '' : 'disabled'}>
+            <i class="fas fa-check"></i> ${incompletos.length ? 'Escoge las carnes' : 'Aceptar y enviar'}</button>`;
 }
 
-/** Aceptar: si hay platos con menestra, primero la pregunta de siempre. */
+/**
+ * Aceptar: si hay platos con menestra, primero la pregunta de siempre.
+ *
+ * Si el cliente ya dijo de qué la quiere, la pregunta sale con eso
+ * marcado y el mesero la confirma de un toque: sigue sin poder saltarse,
+ * pero ya no hay que preguntar en la mesa lo que el cliente dijo en su
+ * celular.
+ */
 function pedirAceptar() {
     if (!revisando) return;
     const campo = $('rev-nombre');
     if (campo) revisando.nombre = campo.value.trim();
+    const rv = revisando;
 
-    if (revisando.clase === 'qr' && revisando.pedido.tipo === 'mesa' && !revisando.mesa) {
+    if (!rv.cuenta && rv.clase === 'qr' && rv.pedido.tipo === 'mesa' && !rv.mesa) {
         toast('Toca primero la mesa en la que está.'); return;
     }
-    if (revisando.clase === 'qr' && revisando.pedido.tipo === 'llevar' && !revisando.nombre) {
+    if (!rv.cuenta && rv.clase === 'qr' && rv.pedido.tipo === 'llevar' && !rv.nombre) {
         toast(MOTIVO_QR['sin-nombre']); if (campo) campo.focus(); return;
     }
 
-    const { salen } = platosDeLaRevision();
+    const { salen, incompletos } = platosDeLaRevision();
+    if (incompletos.length) { toast('Escoge primero las carnes del mixto.'); return; }
     if (!salen.length) { toast(MOTIVO_QR['sin-platos']); return; }
 
     if (Servicio.menestrasDe(salen)) {
+        const contadas = salen.filter(Servicio.menestraContada);
+        const deLenteja = contadas.filter(it => it.menestra === 'lenteja').reduce((n, it) => n + it.cantidad, 0);
+        const lineas = salen.map((it, i) => Servicio.pideMenestra(it) && !Servicio.menestraContada(it)
+            ? { i, nombre: it.nombre, detalle: '', cantidad: it.cantidad,
+                lenteja: it.menestra === 'lenteja' ? it.cantidad : 0 } : null).filter(Boolean);
+        const dijo = deLenteja + lineas.reduce((n, l) => n + l.lenteja, 0);
         return abrirPregunta({
-            para: 'revision', mesa: revisando.mesa, items: salen,
-            contadas: contadasDe(salen.filter(Servicio.menestraContada), 0),
-            lineas: salen.map((it, i) => Servicio.pideMenestra(it) && !Servicio.menestraContada(it)
-                ? { i, nombre: it.nombre, detalle: '', cantidad: it.cantidad, lenteja: 0 } : null).filter(Boolean)
+            para: 'revision', mesa: rv.cuenta ? rv.cuenta.mesa : rv.mesa, items: salen,
+            contadas: contadasDe(contadas, deLenteja),
+            lineas,
+            delCliente: salen.some(it => it.menestra) ? dijo : null
         });
     }
-    aceptarRevision(salen, null);
+    aceptarRevision(paraMandar(salen), null);
 }
 
 let resolviendo = false;
@@ -625,13 +760,30 @@ async function aceptarRevision(platos, menestra) {
     resolviendo = true;
     $('pedido-btns').classList.add('enviando');
 
+    /* LA ÚLTIMA PREGUNTA, como al enviar un pedido escrito a mano: entre
+       que el cliente pidió y ahora, otro celular pudo llevarse las
+       últimas costillas. Se le pregunta a la nube y se recorta lo que ya
+       no existe, y eso también se le dice al cliente. */
+    let aMandar = platos, recortes = [];
+    try {
+        const revisado = await Servicio.revisarStock(platos);
+        aMandar = revisado.items;
+        recortes = revisado.recortes;
+    } catch (e) { /* sin poder preguntar se manda lo que hay, como siempre */ }
+
+    const fuera = platosDeLaRevision().fuera
+        .concat(recortes.map(x => `${x.pedidos - x.entraron} ${x.nombre}`));
+
     let r;
     try {
-        r = rv.clase === 'qr'
+        if (!aMandar.length) r = { ok: false, motivo: 'sin-platos' };
+        else r = rv.clase === 'qr'
             ? await Servicio.aceptarPedidoQR(rv.codigo, {
-                mesa: rv.pedido.tipo === 'mesa' ? rv.mesa : 0,
-                nombre: rv.nombre, platos, menestra, nota: rv.pedido.nota })
-            : await Servicio.aceptarDomicilio(rv.enlace, rv.id, { platos, menestra });
+                mesa: rv.cuenta ? rv.cuenta.mesa : (rv.pedido.tipo === 'mesa' ? rv.mesa : 0),
+                nombre: rv.cuenta ? rv.cuenta.nombre : rv.nombre,
+                sesion: rv.cuenta ? rv.cuenta.sesion : undefined,
+                platos: aMandar, menestra, nota: rv.pedido.nota, fuera: fuera.join(', ') })
+            : await Servicio.aceptarDomicilio(rv.enlace, rv.id, { platos: aMandar, menestra });
     } catch (e) {
         r = { ok: false, motivo: 'sin-red' };
     } finally {
@@ -642,13 +794,16 @@ async function aceptarRevision(platos, menestra) {
     if (!r.ok) {
         // Sin red no se dio por hecho: el pedido sigue ahí y se puede volver a tocar
         if (r.motivo === 'sin-red') { toast('Sin conexión: no se aceptó. Vuelve a tocar Aceptar.'); return; }
+        if (r.motivo === 'sin-platos' && recortes.length) { avisarRecorte(recortes, false); return; }
         pintarNoSePuede(r);
         return;
     }
 
+    if (rv.clase === 'qr') Servicio.yaResuelto(rv.codigo, 'aceptado');
     cerrarRevision();
     redibujar();
-    avisarEnviada(r.comanda);
+    if (recortes.length) avisarRecorte(recortes, true, r.comanda);
+    else avisarEnviada(r.comanda);
 }
 
 async function rechazarRevision() {
@@ -670,6 +825,7 @@ async function rechazarRevision() {
         pintarNoSePuede(r);
         return;
     }
+    if (rv.clase === 'qr') Servicio.yaResuelto(rv.codigo, 'rechazado');
     cerrarRevision();
     redibujar();
     toast('Pedido rechazado');
@@ -678,6 +834,98 @@ async function rechazarRevision() {
 function cerrarRevision() {
     revisando = null;
     $('hoja-pedido').classList.remove('open');
+}
+
+/* ---------- Lo que piden las mesas desde su celular ----------
+
+   Con su primer pedido ya escaneado, la mesa puede pedir más, llamar al
+   mesero o pedir la cuenta desde el celular. Le aparece aquí, arriba de
+   todo, con su mesa; y si el mesero está en otra pantalla —tomando un
+   pedido, cobrando— le sale un cartel y le suena, como el timbre de la
+   cocina. El pedido de más se abre en la misma hoja que uno escaneado:
+   se revisa, se acepta, y recién ahí va a la cocina. */
+
+const haceCuanto = t => {
+    const m = Math.max(0, Math.round((Date.now() - (t || Date.now())) / 60000));
+    return m < 1 ? 'ahora' : `hace ${m} min`;
+};
+
+function pintarDesdeLasMesas() {
+    const cont = $('desde-mesas');
+    if (!cont) return;
+    const { pedidos, llamadas } = Servicio.getDesdeLasMesas();
+    if (!pedidos.length && !llamadas.length) { cont.innerHTML = ''; return; }
+
+    cont.innerHTML = `
+        <h2 class="mesapide-titulo"><i class="fas fa-mobile-screen"></i> Desde las mesas</h2>
+        ${llamadas.map(l => `
+            <div class="mesapide llama ${l.que}">
+                <i class="fas fa-${l.que === 'cuenta' ? 'cash-register' : 'bell-concierge'}"></i>
+                <span class="mesapide-txt"><b>${esc(l.donde)}</b> ${l.que === 'cuenta' ? 'pide la cuenta' : 'te llama'}
+                    <small>${haceCuanto(l.cuando)}</small></span>
+                <button class="mesapide-btn" data-atender="${esc(l.pase)}">Voy</button>
+            </div>`).join('')}
+        ${pedidos.map(p => `
+            <button class="mesapide pedido" data-mesapide="${esc(p.codigo)}">
+                <i class="fas fa-receipt"></i>
+                <span class="mesapide-txt"><b>${esc(p.donde)}</b> pide más
+                    <small>${esc(p.items.map(i => `${i.cantidad} ${i.nombre}`).join(' · '))} · ${money(p.total)} · ${haceCuanto(p.cuando)}</small></span>
+                <span class="mesapide-btn">Ver</span>
+            </button>`).join('')}`;
+}
+
+/* Lo que ya sonó, para que cada cosa suene una vez. Una llamada nueva de
+   la misma mesa vuelve a sonar: se reconoce por su hora. */
+const yaSonoDeLaMesa = new Set();
+let cajaDeLaMesa = null;
+
+function avisarDesdeLasMesas() {
+    const { pedidos, llamadas } = Servicio.getDesdeLasMesas();
+    const cosas = llamadas.map(l => ({ clave: 'l:' + l.pase + ':' + l.cuando,
+                                       texto: `${l.donde} ${l.que === 'cuenta' ? 'pide la cuenta' : 'te llama'}` }))
+        .concat(pedidos.map(p => ({ clave: 'p:' + p.codigo, texto: `${p.donde} pide más` })));
+
+    if (!cajaDeLaMesa) {
+        cajaDeLaMesa = document.createElement('button');
+        cajaDeLaMesa.className = 'mesapide-caja';
+        cajaDeLaMesa.hidden = true;
+        cajaDeLaMesa.addEventListener('click', () => { cajaDeLaMesa.hidden = true; verMesas(); });
+        if (document.body) document.body.appendChild(cajaDeLaMesa);
+    }
+
+    /* En la pantalla de mesas ya se ve arriba de todo: el cartel es para
+       cuando el mesero está en otra parte. */
+    const enMesas = !$('vista-mesas').hidden;
+    if (!cosas.length || enMesas) {
+        cajaDeLaMesa.hidden = true;
+    } else {
+        cajaDeLaMesa.hidden = false;
+        cajaDeLaMesa.innerHTML = `<i class="fas fa-mobile-screen"></i>
+            <span>${esc(cosas[0].texto)}${cosas.length > 1 ? ` <small>y ${cosas.length - 1} más</small>` : ''}</span>
+            <small class="mesapide-caja-ver">ver</small>`;
+    }
+
+    const nuevas = cosas.filter(c => !yaSonoDeLaMesa.has(c.clave));
+    if (!nuevas.length) return;
+    nuevas.forEach(c => yaSonoDeLaMesa.add(c.clave));
+    /* Vibrar solo se puede después de que alguien tocó la pantalla; antes,
+       el navegador lo bloquea y lo anota como error. Para entonces el
+       sonido y el cartel ya avisan. */
+    try {
+        const tocado = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+        if (tocado && navigator.vibrate) navigator.vibrate([200, 100, 200]);
+    } catch (e) {}
+    if (typeof Llamada !== 'undefined' && Llamada.sonar) Llamada.sonar();
+}
+
+/** Abrir un pedido de más: la misma hoja que uno escaneado. */
+function abrirPedidoDeMas(codigo) {
+    abrirCodigo(codigo);
+}
+
+function atenderLlamadaDeMesa(pase) {
+    Servicio.atenderLlamada(pase);
+    toast('Avisado: le sale al cliente que ya vas');
 }
 
 /* ---------- Los de domicilio, en la pantalla de mesas ---------- */
@@ -720,7 +968,7 @@ function pintarDomicilios() {
 
 /** Uno ya aceptado: solo para mirar a dónde va. */
 function pintarDomicilioResuelto(p) {
-    revisando = { clase: 'domicilio', enlace: p.enlace, id: p.id, pedido: p, mesa: 0, nombre: p.nombre || '' };
+    revisando = { clase: 'domicilio', enlace: p.enlace, id: p.id, pedido: p, mesa: 0, nombre: p.nombre || '', elegidas: {} };
     pintarRevision();
     $('pedido-titulo').textContent = 'A domicilio · aceptado';
     $('pedido-btns').innerHTML = '';
@@ -1468,6 +1716,9 @@ function pintarPregunta() {
     $('menestra-cuerpo').innerHTML = `
         <p class="hoja-nota">${(pregunta.para === 'entrante' || pregunta.para === 'revision') && pregunta.mesa
             ? `Pedido de la mesa ${pregunta.mesa}. ` : ''}Los demás van de frejol.</p>
+        ${pregunta.delCliente != null ? `<p class="hoja-nota men-cliente"><i class="fas fa-mobile-screen"></i>
+            El cliente marcó en su celular ${pregunta.delCliente === 1 ? '1 de lenteja' : pregunta.delCliente + ' de lenteja'}.
+            Ya viene puesto: confírmalo.</p>` : ''}
         ${mesa ? `
             <div class="men-plato men-mesa">
                 <span class="men-nom">${mesa.cantidad} ${mesa.cantidad === 1 ? 'plato' : 'platos'} en la mesa</span>
@@ -1514,7 +1765,7 @@ function responderPregunta() {
     const p = pregunta;
     cerrarPregunta();
     if (p.para === 'entrante') return confirmarConMenestra(p);
-    if (p.para === 'revision') return aceptarRevision(platosConLenteja(p.items, p.lineas), cuentaDicha(p.contadas));
+    if (p.para === 'revision') return aceptarRevision(paraMandar(platosConLenteja(p.items, p.lineas)), cuentaDicha(p.contadas));
     aplicarMenestra(p);
     return enviar();
 }
@@ -1718,7 +1969,7 @@ function abrirMod(uid) {
             <div class="mod-bloque">
                 <h3>Término</h3>
                 <div class="mod-chips">
-                    ${['término medio', 'bien cocida', 'jugosa'].map(t => `
+                    ${Servicio.TERMINOS.map(t => `
                         <button class="chip ${it.termino === t ? 'on' : ''}" data-termino="${t}">${t}</button>`).join('')}
                 </div>
             </div>`);
@@ -2378,8 +2629,10 @@ function redibujar() {
        —tomando un pedido, cobrando— y el timbre tiene que llegarle
        igual. */
     if (typeof Llamada !== 'undefined') Llamada.revisar('mesero');
+    // Y lo que piden las mesas desde su celular, por el mismo motivo
+    avisarDesdeLasMesas();
 
-    if (!$('vista-mesas').hidden) { pintarEntrantes(); pintarDomicilios(); pintarMesas(); }
+    if (!$('vista-mesas').hidden) { pintarDesdeLasMesas(); pintarEntrantes(); pintarDomicilios(); pintarMesas(); }
     if (!$('vista-mesa').hidden)  pintarTandasPrevias();
     if (!$('vista-cobrar').hidden) pintarCobrar();
 }
@@ -2464,7 +2717,15 @@ function conectarEventos() {
         // --- revisar el pedido de un cliente ---
         const revMesa = t.closest('[data-rev-mesa]');
         if (revMesa && revisando) { revisando.mesa = Number(revMesa.dataset.revMesa); pintarRevision(); return; }
+        const revEleg = t.closest('[data-rev-eleg]');
+        if (revEleg) { const [i, id] = revEleg.dataset.revEleg.split('|'); return elegirEnRevision(Number(i), id); }
         if (t.closest('[data-rev-aceptar]')) return pedirAceptar();
+
+        // Lo que piden las mesas desde su celular
+        const deMas = t.closest('[data-mesapide]');
+        if (deMas) return abrirPedidoDeMas(deMas.dataset.mesapide);
+        const atender = t.closest('[data-atender]');
+        if (atender) return atenderLlamadaDeMesa(atender.dataset.atender);
         if (t.closest('[data-rev-rechazar]')) return rechazarRevision();
         if (t.closest('[data-rev-reintentar]')) return abrirCodigo._reintentar && abrirCodigo._reintentar();
         const domi = t.closest('[data-domi]');
