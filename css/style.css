@@ -1841,3 +1841,182 @@ footer {
 .domi-panel .btn-confirmar { margin-bottom: 6px; }
 .domi-panel .mesa-cancelar { display: block; margin: 0 auto; }
 
+
+/* ============================================================
+   CÓMO QUIERES ESTE PLATO
+
+   La hoja sube desde abajo como el pedido, y por encima de él: se abre
+   desde un renglón del pedido o al agregar un mixto. Botones grandes,
+   que se prenden y se apagan, y una nota que dice que el precio no
+   cambia —es lo primero que uno se pregunta al quitar el arroz—.
+   ============================================================ */
+
+.plato-overlay { z-index: 9600; }
+.plato-panel { max-height: 90vh; }
+.plato-incluye { color: #999; font-size: 0.86rem; margin: 0 0 6px; line-height: 1.45; }
+.plato-error { color: #ff6b6b; font-size: 0.86rem; min-height: 1.2em; margin: 0 0 8px; text-align: center; }
+.plato-error:empty { min-height: 0; margin: 0; }
+
+.opc-aviso {
+    background: rgba(255,193,7,0.08);
+    border: 1px dashed rgba(255,193,7,0.4);
+    border-radius: 10px;
+    color: #ffd666;
+    font-size: 0.84rem;
+    padding: 10px 12px;
+    margin: 12px 0 0;
+}
+
+.opc-bloque { margin-top: 18px; }
+.opc-titulo {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: #fff;
+    margin: 0 0 10px;
+}
+.opc-titulo em { font-style: normal; font-weight: 400; font-size: 0.78rem; color: #777; }
+.opc-titulo em.falta { color: #ffb74d; font-weight: 600; }
+.opc-titulo em.listo { color: #81c784; font-weight: 600; }
+
+.opc-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.opc-chips + .opc-chips { margin-top: 8px; }
+.opc-chip {
+    background: #222;
+    border: 1.5px solid #3a3a3a;
+    border-radius: 999px;
+    color: #ddd;
+    font-family: inherit;
+    font-size: 0.9rem;
+    padding: 10px 15px;
+    min-height: 44px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+}
+.opc-chip small { color: inherit; opacity: 0.7; font-size: 0.78em; }
+.opc-chip i { margin-right: 6px; }
+.opc-chip.on { background: #FFC107; border-color: #FFC107; color: #111; font-weight: 600; }
+.opc-chip:disabled { opacity: 0.4; cursor: not-allowed; }
+.opc-chip:focus-visible, .cart-item-cambiar:focus-visible, .order-tracker:focus-visible { outline: 2px solid #FFC107; outline-offset: 2px; }
+.opc-nota { color: #888; font-size: 0.8rem; margin: 8px 0 0; }
+
+.carne-fila {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid #262626;
+    font-size: 0.95rem;
+}
+.carne-fila em { font-style: normal; color: #ff6b6b; font-size: 0.8rem; margin-left: 6px; }
+.carne-fila.agotada > span:first-child { opacity: 0.5; }
+.carne-fila .cart-qty button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+/* Lo elegido, debajo del plato en el pedido */
+.cart-item-detalle { color: #9a9a9a; font-size: 0.8rem; line-height: 1.35; }
+.cart-item-falta { color: #ffb74d; font-size: 0.8rem; font-weight: 600; }
+.cart-item-falta i { margin-right: 4px; }
+.cart-item-pie { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.cart-item-cambiar {
+    background: none;
+    border: 1px solid #3a3a3a;
+    border-radius: 999px;
+    color: #FFC107;
+    font-family: inherit;
+    font-size: 0.78rem;
+    padding: 5px 11px;
+    cursor: pointer;
+}
+.cart-item-cambiar i { margin-right: 4px; font-size: 0.72rem; }
+.cart-tarrina { opacity: 0.85; }
+.cart-tarrina .cart-item-precio { color: #ccc; }
+
+.como-extra { display: block; width: 100%; color: #aaa; font-size: 0.78rem; font-weight: 400; margin-top: 2px; }
+.como-btn { flex-wrap: wrap; }
+
+/* ---------- La pantalla del pedido, con lo elegido ---------- */
+
+.qr-det, .c-det { display: block; color: #666; font-size: 0.78rem; font-weight: 400; }
+.qr-fuera {
+    background: #fff4e5;
+    border: 1px solid #ffcc80;
+    border-radius: 10px;
+    color: #8a4b00;
+    font-size: 0.86rem;
+    padding: 10px 12px;
+    margin: 0 0 12px;
+}
+.qr-fuera i { margin-right: 6px; }
+.qr-ya-puedes {
+    background: #e8f5e9;
+    border-radius: 10px;
+    color: #1b5e20;
+    font-size: 0.86rem;
+    padding: 10px 12px;
+    margin: 0 0 12px;
+}
+.qr-ya-puedes i { margin-right: 6px; }
+.qr-plegado { margin: 0 0 10px; }
+.qr-plegado summary { cursor: pointer; color: #555; font-size: 0.84rem; padding: 6px 0; }
+.qr-cambiar {
+    background: none;
+    border: none;
+    color: #bbb;
+    font-family: inherit;
+    font-size: 0.86rem;
+    text-decoration: underline;
+    padding: 6px;
+    cursor: pointer;
+}
+.qr-cambiar i { margin-right: 6px; }
+
+/* ---------- Mi mesa ---------- */
+
+.mimesa-overlay { align-items: flex-start; overflow-y: auto; }
+.mimesa-panel { margin: auto 0; text-align: left; }
+.mimesa-panel h2, .mimesa-panel > p { text-align: center; }
+.mimesa-estado {
+    background: #222;
+    border-radius: 12px;
+    color: #ddd;
+    font-size: 0.88rem;
+    padding: 12px 14px;
+    margin-bottom: 14px;
+    line-height: 1.4;
+}
+.mimesa-estado.espera { display: flex; align-items: center; gap: 10px; }
+.mimesa-botones { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.mimesa-botones .como-btn { flex-direction: column; gap: 8px; font-size: 0.95rem; padding: 16px 10px; }
+.mimesa-aviso { color: #81c784; font-size: 0.88rem; min-height: 1.3em; text-align: center; margin: 12px 0 4px; }
+.mimesa-aviso:empty { min-height: 0; margin: 4px 0 0; }
+.mimesa-tit { font-size: 0.95rem; margin: 18px 0 10px; color: #FFC107; }
+.mimesa-pedido { border-top: 1px solid #2a2a2a; padding: 10px 0; font-size: 0.9rem; }
+.mimesa-hora { display: flex; justify-content: space-between; color: #999; font-size: 0.8rem; margin-bottom: 4px; }
+.mimesa-plato small { display: block; color: #888; font-size: 0.78rem; }
+.mimesa-fuera { color: #ffb74d; font-size: 0.8rem; margin-top: 4px; }
+.mimesa-total {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-top: 1px solid #333;
+    padding-top: 12px;
+    margin-top: 4px;
+    font-size: 0.95rem;
+}
+.mimesa-total strong { color: #FFC107; font-size: 1.2rem; }
+.mimesa-nota { color: #888; font-size: 0.78rem; margin: 8px 0 16px; line-height: 1.4; }
+.mimesa-panel .btn-confirmar { margin-bottom: 4px; }
+.mimesa-panel .mesa-cancelar { display: block; margin: 0 auto; }
+
+/* El aviso de arriba, cuando es una buena noticia */
+.aviso-agotado.bien { background: #2e7d32; }
+
+/* La barra de abajo se toca: abre "mi mesa" */
+.order-tracker { cursor: pointer; }
+.order-tracker.tarde .tracker-status i { color: #ffb74d; }
+.tracker-ir { color: #666; font-size: 0.85rem; flex-shrink: 0; }
+.order-tracker:not(.con-mesa) .tracker-ir { display: none; }

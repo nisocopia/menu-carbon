@@ -97,6 +97,7 @@ orillas, que es justo lo que se cortaba antes.
 | `manifest-cocina.json` · `-parrilla` · `-comanda` | Una aplicación por pantalla. |
 | `firebase-rules.json` | **Quién puede tocar qué.** La seguridad de verdad. |
 | `scripts/probar.js` | Comprobaciones antes de subir. `node scripts/probar.js` |
+| `scripts/reglas.js` | Ejecuta `firebase-rules.json` como Firebase, para que las pruebas usen las reglas de verdad. |
 
 ---
 
@@ -641,9 +642,13 @@ que se agrega para cocinar sale como tanda nueva y se pregunta solo.
 se hizo contándolo y queda una de más. No se adivina cuál quitar: el aviso de lo
 que no salió lo dice, y la cocina ve *1 de más — pregunta al mesero*.
 
-**El pedido del comensal** no la trae —en la carta no se pregunta—, así que al
-tocar *Confirmar y enviar* sale la misma pregunta. El que no lleva menestra se
-sigue confirmando de un toque.
+**El pedido del comensal** puede traerla: en la hoja de cada plato escoge
+*Lenteja* o deja *Frejol (la de la casa)*. Igual, al tocar *Aceptar y enviar*
+sale la misma pregunta —sigue sin poder saltarse—, pero ya viene con lo que
+marcó el cliente y lo dice: *"El cliente marcó en su celular 1 de lenteja"*. Se
+confirma de un toque. A los platos de la mesa se les quita la suya al mandarlos,
+porque va en la cuenta de la tanda: así no se cuenta dos veces. El que no lleva
+menestra se sigue aceptando sin pregunta.
 
 **Las tandas de antes** no traen el dato y no se les inventa: se ven como
 siempre, y lo que ya venía en ellas no se vuelve a preguntar. Las dos formas que
@@ -1045,16 +1050,146 @@ solo. Queda guardada, así que la segunda vez ya es un toque.
 
 ## El flujo del comensal
 
-1. El cliente arma su pedido desde la mesa.
-2. Antes de cerrar, el menú le sugiere acompañantes (**esto sube el ticket**).
+1. El cliente arma su pedido desde la mesa, **cada plato a su gusto**: sin
+   arroz, solo con patacones y ensalada, el término, las carnes del mixto, la
+   menestra, este para llevar.
+2. Antes de cerrar, el menú le sugiere acompañantes (**esto sube el ticket**),
+   pero no lo que acaba de quitar.
 3. Elige **para comer aquí** (y toca su mesa) o **para llevar** (y pone su
-   nombre).
+   nombre). Si se lo lleva, ve antes de tocar cuánto suma la tarrina.
 4. Le sale un **código QR** en la pantalla: *"Muestra este código QR al
-   mesero para confirmar tu pedido"*.
-5. El mesero lo **escanea** desde la comanda, ve el pedido, confirma la mesa y
-   lo acepta o lo rechaza. Recién ahí sale a la parrilla y a la cocina.
-6. El cliente ve en su pantalla si se aceptó, y le queda corriendo el aviso de
-   progreso de su plato.
+   mesero para confirmar tu pedido"*. Mientras nadie lo escanea, lo puede
+   **cambiar**.
+5. El mesero lo **escanea** desde la comanda, ve el pedido con lo que eligió,
+   confirma la mesa y lo acepta o lo rechaza. Recién ahí sale a la parrilla y
+   a la cocina.
+6. El cliente ve en su pantalla si se aceptó —y lo que no había, si faltó
+   algo—. Desde ese momento, **ese celular pide más, llama al mesero o pide la
+   cuenta sin volver a enseñar ningún código**.
+
+### Cada plato a su gusto
+
+Antes, en la carta solo se podía escribir una nota para todo el pedido. "La
+de la niña sin ensalada" no tenía dónde ir, el mixto llegaba al asador **sin
+saber qué carnes llevaba** —el mesero no tenía cómo escogerlas al aceptar— y
+la cocina recibía "sin arroz" como texto suelto, si es que el cliente lo
+escribía.
+
+Ahora cada plato tiene su hoja, con **lo mismo que puede marcar el mesero en
+la suya, ni más ni menos**: los acompañantes que se le pueden quitar, las
+formas de servir de `CAMBIOS`, el término si el plato lo admite, las carnes
+del mixto —obligatorias: sin escogerlas no se agrega—, la menestra si el plato
+sale con ella, y *Este plato es para llevar*. Se cambia **un plato a la vez**,
+como en la comanda: si el renglón tiene tres carnes, cambiar una la separa, y
+si se cierra sin tocar nada, vuelve con las otras. El precio no cambia, y la
+hoja lo dice.
+
+**Una sola regla para los dos lados.** `Servicio.eleccionValida` decide qué
+admite cada plato. La usa la carta para saber qué ofrecer, y la comanda para
+**limpiar lo que llega del celular del cliente**, que se puede cambiar a mano:
+lo que el plato no admite se cae, el nombre y el precio salen de la carta, y
+lo que no se anuncia —los juniors, la tarrina— no se pide desde el celular. A
+la cocina le llega exactamente como si lo hubiera escrito el mesero, y el
+contador de arroz, las menestras y los cubiertos lo cuentan igual.
+
+**Un mixto al que le falta carne** —un carrito guardado de antes, o una carne
+que se acabó mientras tanto— no se puede aceptar a ciegas: la revisión del
+mesero le pone las carnes para escoger ahí mismo, y *Aceptar* no se enciende
+hasta que estén.
+
+### Lo que se le dice al comensal es verdad
+
+- **La tarrina se ve.** Lo que se lleva va en tarrina y la comanda la cobra
+  sola. Antes la carta enseñaba $7.00 y se cobraban $7.50. Ahora sale con su
+  nombre en el pedido, y *Para llevar* dice cuánto suma antes de tocarlo.
+- **No más de lo que queda.** La carta decía *Quedan 3* y dejaba agregar cinco.
+  Ahora no deja pasar del número que publica el mesero, contando también las
+  carnes de los mixtos, y lo dice: *"Solo quedan 3 de pollo hoy, y ya están en
+  tu pedido"*.
+- **Lo que no había.** Al aceptar, la comanda vuelve a preguntar a la nube si
+  queda de todo, como al enviar un pedido escrito a mano, y recorta. Al
+  cliente le sale *"No había: 1 Costilla. Eso no se te cobra; el resto ya va a
+  la cocina"*, con el total de lo aceptado. Antes le salía "aceptado" a secas.
+- **La barra de abajo no inventa.** Contaba una película —*"estamos poniendo tu
+  proteína al fuego ahora mismo"*— a los ocho minutos, pasara lo que pasara.
+  Esta pantalla no ve la cocina. Ahora dice cuándo se aceptó y cuánto **suelen**
+  tardar esos platos (el campo `minutos`), y si pasa de eso, que puede llamar
+  al mesero.
+- **Lo pedido desde este celular** no se llama "tu cuenta": la cuenta de la
+  mesa la lleva el mesero y puede tener lo que pidieron otros.
+
+### Cambiar el pedido antes de que lo escaneen
+
+Mandar un segundo pedido **borraba el primero** de ese celular: el código que
+esperaba desaparecía de la pantalla y quedaba en la nube sin que nadie pudiera
+enseñarlo. Ahora, con un pedido esperando:
+
+- **Sumar a mi pedido** — lo nuevo se junta con lo que esperaba en un código
+  nuevo, y el viejo se retira **en la misma escritura**. Nunca hay dos
+  versiones del mismo pedido delante del mesero.
+- **Cambiar mi pedido** — se retira primero, para que el mesero no acepte la
+  versión vieja mientras se cambia, y lo que tenía vuelve al carrito.
+
+Si el mesero se adelantó y ya lo aceptó, no se toca: se le dice al cliente y
+lo nuevo sale aparte, sin repetir lo que ya va a la cocina. El mesero que
+escanea un código retirado lee *"El cliente cambió o retiró este pedido"*.
+
+### Pedir más sin volver a escanear
+
+El mesero ya escaneó una vez, parado delante de esa mesa. Con ese primer
+pedido, el celular del comensal dejó apuntada **una llave propia**, y en cuanto
+el mesero lo acepta, esa llave es **el pase de la mesa**: lo que ese celular
+pida después le aparece solo al mesero, arriba de todo en la comanda, en
+**Desde las mesas**, con su mesa, y le suena. Si está en otra pantalla, le sale
+un cartel. Lo abre, ve *"Se suma a su cuenta"* sin escoger mesa, y lo acepta de
+un toque.
+
+**La llave no es el código del QR.** El QR se enseña en la pantalla y lo puede
+escanear cualquiera que esté cerca; si sirviera de pase, el de la mesa de al
+lado podría pedir —y llamar al mesero— a nombre de otra mesa. La llave no sale
+nunca en pantalla: vive en ese celular. Por lo mismo, el pedido de más no se
+enseña como QR: al mesero le llega solo. Lo señaló la revisión de Codex, y las
+reglas lo comprueban.
+
+**Lo que no cambió, a propósito:** nada va a la cocina sin que alguien del
+local lo acepte, el precio lo sigue poniendo la carta y lo que se acabó se
+sigue recortando. Mandarlo directo a la cocina habría obligado a dejar que un
+celular sin cuenta escriba comandas —con sus precios y su stock—, y eso no se
+hace. Lo único que se ahorra es la caminata a escanear.
+
+**El pase sigue a la cuenta, no a la mesa.** Al aceptar el primer pedido, el
+mesero apunta en él su cuenta. Si la gente se cambia de mesa, lo que piden
+llega a la mesa nueva; y a los que se sienten después en la misma mesa no se
+les cuelga nada de los anteriores.
+
+Las reglas de Firebase lo cumplen en el servidor: la llave solo se crea junto
+con un pedido nuevo, y su pedido tiene que estar aceptado, ser de las últimas
+seis horas y **su cuenta seguir abierta**. Cobrada la mesa, ese celular ya no
+pide —ni desde su casa— y se le dice que pida como siempre, con su QR. Un
+pedido esperando por celular a la vez, siempre con su aviso al mesero, y la
+hora de pedir de siempre. El celular olvida la mesa solo, o cuando el cliente
+toca *Ya no estoy en esta mesa*.
+
+**Lo que queda como antes, y se sabe:** cualquiera puede crear pedidos con QR
+en la hora de pedir —sin enseñárselos a nadie no llegan a ninguna pantalla—, y
+quien tenga a la vista el QR de un pedido que **todavía espera** puede
+retirarlo. Lo primero no tiene arreglo sin un servidor propio, y vaciar el
+servicio cada noche se los lleva. Lo segundo se ve en el celular del cliente
+en segundos, y vuelve a enviarlo.
+
+### Llamar al mesero y pedir la cuenta
+
+Con la llave, la barra de abajo abre **Mi mesa**: *Llamar al mesero*, *Pedir la
+cuenta*, lo pedido desde ese celular con su total, y *Pedir algo más*. Al
+mesero le sale *"Mesa 6 pide la cuenta"* en la misma lista, sonando, con un
+botón **Voy**. Al tocarlo, el cliente lee *"El mesero ya vio…"*: sabe que no lo
+dejaron colgado.
+
+Una llamada por minuto por celular, y se apaga sola a los tres minutos, como
+las de la cocina. **"Voy" no borra la llamada**: apunta a cuál respondió. Un
+borrado que sale tarde con la red del local podría llevarse una llamada nueva
+que entró justo detrás. La cuenta se puede pedir aunque ya haya pasado la hora
+de pedir; lo que no se puede es pedirla de una mesa ya cobrada.
 
 ### Por qué un QR y no la bandeja de antes
 
@@ -1275,6 +1410,14 @@ pedidos. Y lo que solo se ve con dos celulares a la vez: que anular lo
 único de una cuenta la cierre sin tocar las demás, que un cobro no entre
 dos veces, y que una respuesta atrasada de la nube no reabra la mesa que
 se acaba de cobrar.
+
+**Las reglas se prueban de verdad.** `scripts/reglas.js` lee
+`firebase-rules.json` y lo evalúa como Firebase —quién escribe qué, con su
+cuenta, la hora del servidor y lo que ya hay guardado—. Las pruebas del
+comensal corren contra eso: el pedido a su gusto, pedir más con el pase,
+cobrar la mesa y que el pase muera, llamar al mesero, retirar un pedido. Antes
+se imitaban las reglas a mano, y probar la imitación no prueba el archivo que
+se publica.
 
 `version.py` marca los `.css` y `.js` de las páginas **y también la caja
 del ayudante**, que es lo que hace que la anterior se tire al publicar.

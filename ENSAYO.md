@@ -210,6 +210,62 @@ Otro pedido igual, pero ahora tocas **Rechazar**:
 Y uno **para llevar**: el cliente pone su nombre, el mesero lo ve con ese
 nombre, y al aceptarlo aparece entre los para llevar **con su tarrina**.
 
+## 8b. El cliente pide a su gusto, y pide más sin escanear
+
+**Desde el celular de un cliente:** agrega **dos Carne Asada**. Abre el pedido
+y toca **Cambiar uno**.
+
+- [ ] La hoja dice *"Cambias solo este plato. El otro sigue como estaba"*
+- [ ] Marca **Sin arroz**, **Término medio** y **Lenteja** → **Listo**: quedan
+      dos renglones, uno como viene y otro con *sin arroz · término medio ·
+      menestra de lenteja*
+- [ ] Debajo, en *¿Le agregas algo más?*, **ya no sale Arroz**
+- [ ] Agrega un **Mixto 2 Carnes**: se abre su hoja y **no deja agregarlo**
+      hasta escoger dos carnes. Escoge Pollo y Chuleta
+- [ ] Marca **Este plato es para llevar** en uno: el pedido suma la **tarrina**
+      con su nombre
+
+Envíalo para la **mesa 6** y, antes de que el mesero lo escanee, toca
+**Cambiar mi pedido**:
+
+- [ ] Lo que tenía vuelve al carrito. Quita algo y vuelve a enviarlo: sale
+      **otro** código
+- [ ] **Mesero:** escanea el código **viejo** → *"El cliente cambió o retiró
+      este pedido"*
+- [ ] Escanea el **nuevo**: cada plato se lee con lo que eligió, y al aceptar,
+      la pregunta de la menestra **ya viene con la lenteja marcada** y dice
+      *"El cliente marcó en su celular 1 de lenteja"*
+- [ ] **Cocina:** *sin arroz* y *término medio* en su plato, y el mixto con sus
+      dos carnes. **Parrilla:** el mixto con sus carnes
+- [ ] **Cliente:** *"Tu pedido fue aceptado"* y *"Desde este celular ya puedes
+      pedir más…"*. Abajo, la barra dice **Mesa 6** y cuánto hace que se
+      aceptó — no inventa lo que pasa en la cocina
+
+**El mismo cliente pide dos colas:**
+
+- [ ] Ya no le pregunta *¿aquí o para llevar?* ni la mesa: dice **Mesa 6** y
+      *"sin escanear nada"*
+- [ ] **Mesero:** sin tocar nada, en unos segundos le suena y le sale arriba
+      **Desde las mesas · Mesa 6 pide más**. Si estaba en otra pantalla, le
+      sale un cartel azul arriba
+- [ ] Lo abre: *"Se suma a su cuenta"*, sin escoger mesa → **Aceptar**. La
+      mesa 6 cobra las dos tandas juntas (M6 y M6b)
+- [ ] Manda **otro** pedido de más **antes** de que el mesero acepte el
+      primero: le dice que espere
+
+**El cliente toca la barra de abajo → Mi mesa:**
+
+- [ ] Ve lo que pidió desde su celular, con el total, y la aclaración de que
+      la cuenta de la mesa la lleva el mesero
+- [ ] **Pedir la cuenta** → al mesero le sale *"Mesa 6 pide la cuenta"* →
+      toca **Voy** → en el cliente: *"El mesero ya vio…"*
+- [ ] Vuelve a tocar **Llamar al mesero** enseguida: le pide esperar un minuto
+
+**El mesero cobra la mesa 6.** Desde el celular del cliente, pide otra cola:
+
+- [ ] Le dice que su cuenta ya se cerró y vuelve a lo de siempre: *¿aquí o
+      para llevar?* y su código QR
+
 ## 9. Sin wifi (el más importante)
 
 **Quítale el wifi al celular del mesero** (modo avión) y manda un pedido a la mesa 2.
@@ -496,9 +552,11 @@ Pasado el minuto, en esa misma mesa toca **Agregar bebida o porción**:
 
 **Desde el celular de un cliente:** pide **dos** pollos para la mesa 9.
 
-- [ ] En el mesero, al tocar **Confirmar y enviar** sale la misma pregunta:
+- [ ] En el mesero, al tocar **Aceptar y enviar** sale la misma pregunta:
       *2 platos en la mesa*
 - [ ] Toca **+** una vez → **Cocina:** *MENESTRA · 1 de lenteja · 1 de frejol*
+- [ ] Si el cliente ya marcó la lenteja en su celular, la pregunta sale con
+      eso puesto y lo dice: se confirma de un toque
 
 ---
 

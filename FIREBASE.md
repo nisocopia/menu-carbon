@@ -83,7 +83,9 @@ Esto es seguridad de verdad: la valida el servidor de Google, no el navegador.
 | `servicio/tomados` | cuentas del local | solo si no existe ya (un ganador) |
 | `avisos` | **solo el gerente** | cualquier cuenta, solo la suya |
 | `pedidos`, `vistas` | solo el gerente | solo el gerente |
-| `pedidosqr/$codigo` | quien tenga el código | el comensal solo **crea**; el personal acepta o rechaza **una vez** |
+| `pedidosqr/$codigo` | quien tenga el código | el comensal **crea** y puede **retirar el suyo** mientras espera; el personal acepta o rechaza **una vez** y, al aceptar, apunta la cuenta |
+| `pases/$llave` | quienes toman pedidos, una por una (nadie las lista) | el comensal, **solo** junto con un pedido nuevo suyo, y una vez |
+| `servicio/clientes` | quienes toman pedidos (cada mesa suelta, quien tenga su llave) | el comensal con su **llave**: un pedido esperando a la vez y una llamada por minuto; el personal marca "ya voy" |
 | `domicilio/enlaces` | el gerente (cada enlace suelto, quien tenga su código) | el gerente; el cliente solo **suma uno** al cupo |
 | `domicilio/notas` | solo el gerente | solo el gerente |
 | `domicilio/pedidos` | el personal (cada pedido suelto, quien tenga su código) | el cliente solo **crea**, si el enlace lo permite; el personal acepta o rechaza **una vez** |
@@ -95,6 +97,35 @@ del horario. Aceptarlo o rechazarlo lo hace el mesero, el asador o el gerente,
 **solo mientras siga pendiente** —el segundo que lo intenta rebota— y aceptar
 caduca a la media hora.
 
+Los platos del pedido pueden traer lo que el comensal eligió: `sin`, `cambio`,
+`termino`, `elegidas` (las carnes del mixto), `menestra` y `llevar`. Las reglas
+solo miden: listas de seis como mucho, textos cortos, "para llevar" sí o no, y
+nada fuera de esa lista. Qué significa cada cosa lo vuelve a mirar el celular
+del mesero contra la carta antes de mandarlo a la cocina.
+
+**La llave del celular.** Con su primer pedido, el celular del comensal apunta
+en la misma escritura una llave propia, `pases/<llave>` = `{ codigo }`: 128
+bits al azar que **no son el código del QR** y no salen nunca en pantalla. El
+QR se enseña y lo puede escanear cualquiera que esté cerca; si sirviera de
+pase, el de la mesa de al lado podría pedir y llamar a nombre de otra mesa.
+Las reglas solo dejan crear la llave junto con un pedido **nuevo** y sin pase:
+nadie la cuelga de un pedido ajeno.
+
+Al aceptar ese pedido, el mesero apunta en él la cuenta (`sesion`), la mesa
+(`mesaFinal`), lo cobrado (`total`) y lo que no había (`fuera`). Desde ahí la
+llave abre: se puede pedir más sin escanear y llamar al mesero o pedir la
+cuenta (`servicio/clientes/<llave>`). Las reglas lo dejan **solo** si su pedido
+está aceptado, es de las últimas seis horas y **su cuenta sigue abierta**:
+cobrada la mesa, ese celular ya no pide ni llama, ni desde su casa. Además, un
+pedido esperando por celular a la vez y siempre con su aviso al mesero (no se
+le puede llenar la pantalla, ni pedir por detrás), una llamada por minuto, y la
+hora de pedir de siempre. El pedido de más sigue sin ir a la cocina hasta que
+el mesero lo acepta.
+
+El comensal puede pasar **su** pedido de *pendiente* a *cancelado* —para
+cambiarlo antes de que lo escaneen—, y nada más: ni aceptarlo, ni rechazarlo,
+ni tocar uno ya aceptado.
+
 **A domicilio**, las reglas comprueban en cada pedido que el enlace exista, esté
 activo y no haya vencido; que el cupo suba **de uno en uno** en la misma
 escritura que el pedido y no pase del límite; y que entre un pedido y otro del
@@ -102,7 +133,15 @@ mismo enlace pasen 20 segundos. La bandeja de antes (`servicio/entrantes`) ya
 solo la escribe el personal.
 
 > **Publica estas reglas ANTES de subir el código nuevo.** Con el código nuevo
-> y las reglas viejas, los pedidos con QR y a domicilio rebotan.
+> y las reglas viejas, los pedidos con QR y a domicilio rebotan: un plato
+> "sin arroz" no entra, y pedir más sin escanear tampoco. Al comensal se le
+> dice que llame al mesero, pero el local se queda sin pedidos desde el
+> celular hasta que se publiquen.
+>
+> `node scripts/probar.js` ejecuta este mismo archivo de reglas con
+> `scripts/reglas.js` —quién puede escribir qué, con la hora y la cuenta de
+> cada uno— así que una regla que deja pasar lo que no debe, o que rechaza un
+> pedido bueno, aparece ahí antes de publicarla.
 
 > **Para probarlas sin tocar nada**, la consola tiene un simulador: pestaña
 > **Reglas → Área de pruebas de reglas**. Por ejemplo, simular un **set** en
