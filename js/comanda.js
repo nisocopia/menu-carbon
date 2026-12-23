@@ -903,7 +903,12 @@ function pintarRevision() {
         ${donde}
         <div class="rev-bloque">
             ${salen.map(it => {
-                const det = Servicio.detalleDe(it).filter(d => !(llevarTodo && d === 'para llevar'));
+                /* La porción para niño la pudo pedir un adulto creyendo que
+                   es un plato igual y más barato: el mesero lo tiene
+                   delante y es quien lo puede preguntar. */
+                const cat = Servicio.categoriaDe(it.platoId);
+                const det = (cat && cat.infantil ? ['porción de niño: confirma que es para un niño'] : [])
+                    .concat(Servicio.detalleDe(it).filter(d => !(llevarTodo && d === 'para llevar')));
                 return `<div class="rev-linea ${it.faltaElegir ? 'incompleta' : ''}">
                             <span>${it.cantidad} ${esc(Servicio.nombreInterno(it.platoId, it.nombre))}
                                   ${det.length ? `<small class="rev-det">${esc(det.join(' · '))}</small>` : ''}</span>

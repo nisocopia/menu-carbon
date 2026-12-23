@@ -130,18 +130,21 @@ const Store = (() => {
 
     /**
      * Lo que ve el comensal. Deja fuera las categorías marcadas como
-     * `soloMesero`, que existen pero no se anuncian.
+     * `soloMesero`, que existen pero no se anuncian, y las `infantil`,
+     * que van aparte.
      *
      * El caso real: los juniors son porción de niño y valen menos. Si
-     * salen en la carta, un adulto pide el junior — come menos y el
-     * local gana menos. Se piden diciéndoselo al mesero, como en
-     * cualquier restaurante con menú infantil.
+     * salen entre los demás, un adulto pide el junior — come menos y el
+     * local gana menos.
      *
      * El mesero y el gerente sí los ven: ellos usan getMenu().
      */
     function getMenuPublico() {
-        return getMenu().filter(c => !c.soloMesero);
+        return getMenu().filter(c => !c.soloMesero && !c.infantil);
     }
+
+    /** Los platos para niños: la carta los pone al final, cerrados y diciendo lo que son. */
+    const getMenuInfantil = () => getMenu().filter(c => c.infantil && !c.soloMesero);
 
     const getPlatosPublicos = () => enLista(getMenuPublico());
 
@@ -1128,7 +1131,7 @@ const Store = (() => {
     return {
         getConfig, saveConfig,
         getMenu, getMenuCompleto, getPlatos, findPlato, findCategoria,
-        getMenuPublico, getPlatosPublicos,
+        getMenuPublico, getMenuInfantil, getPlatosPublicos,
         getMesas, rotuloMesa, nombreMesa, laMesa, siglaMesa, guardarMesa,
         nuevoIdPlato, crearPlato, cambiarPlato,
         setOverride, resetOverrides, toggleAgotado, getOverrides,

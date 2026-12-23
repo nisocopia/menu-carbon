@@ -39,9 +39,9 @@
     <link rel="preload" href="fonts/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/poppins-700.woff2" as="font" type="font/woff2" crossorigin>
 
-    <link rel="stylesheet" href="css/fuentes.css?v=202612231619">
-    <link rel="stylesheet" href="css/iconos.css?v=202612231619">
-    <link rel="stylesheet" href="css/style.css?v=202612231619">
+    <link rel="stylesheet" href="css/fuentes.css?v=202612231650">
+    <link rel="stylesheet" href="css/iconos.css?v=202612231650">
+    <link rel="stylesheet" href="css/style.css?v=202612231650">
 </head>
 
 <body>
@@ -65,6 +65,10 @@
     <div class="frase-espera">
         <p id="frase-espera"></p>
     </div>
+
+    <!-- CÓMO SE PIDE, en tres pasos. Lo pone app.js, y se va en cuanto
+         hay un pedido en marcha. Si no es hora de pedir, dice desde cuándo. -->
+    <div class="como-pedir" id="como-pedir" hidden></div>
 
     <!-- NAVEGACIÓN -->
     <div class="menu-nav-wrapper">
@@ -99,7 +103,7 @@
     <div class="cart-overlay" id="cart-modal">
         <div class="cart-panel">
             <div class="cart-head">
-                <h2><i class="fas fa-receipt"></i> Tu pedido</h2>
+                <h2><i class="fas fa-receipt"></i> Tu pedido<span id="cart-donde"></span></h2>
                 <button class="cart-close" id="cart-close" aria-label="Cerrar">✕</button>
             </div>
 
@@ -117,12 +121,15 @@
 
             <div class="cart-foot">
                 <div class="cart-foot-total">
-                    <span>Total</span>
+                    <span id="cart-total-que">Total</span>
                     <strong id="cart-modal-total">$0.00</strong>
                 </div>
+                <!-- El botón dice qué va a pasar: a qué mesa va, que sale
+                     junto con lo que espera, o desde qué hora se puede. -->
                 <button class="btn-confirmar" id="cart-confirmar">
-                    <i class="fas fa-paper-plane"></i> Listo, enviar mi pedido
+                    <i class="fas fa-paper-plane"></i> Enviar mi pedido
                 </button>
+                <p class="cart-nota-envio" id="cart-nota-envio"></p>
             </div>
         </div>
     </div>
@@ -148,10 +155,11 @@
         </div>
     </div>
 
-    <!-- ¿CÓMO LO QUIERES? ¿EN QUÉ MESA?
-         Aquí o para llevar, y después la mesa o el nombre. El contenido
-         lo pone app.js según el paso: es un solo panel que cambia, para
-         que el comensal no vea tres ventanas una encima de otra. -->
+    <!-- ¿EN QUÉ MESA ESTÁS?
+         Una sola pregunta, y solo la primera vez. El que se lo lleva tiene
+         su botón debajo y es el único que ve un segundo paso. El contenido
+         lo pone app.js: es un solo panel que cambia, para que el comensal
+         no vea dos ventanas una encima de otra. -->
     <div class="mesa-overlay" id="mesa-modal">
         <div class="mesa-panel" id="mesa-panel">
             <h2><i class="fas fa-location-dot"></i> ¿En qué mesa estás?</h2>
@@ -170,9 +178,6 @@
             <div class="comanda-acciones" id="qr-acciones"></div>
         </div>
     </div>
-
-    <!-- Cuando se cierra la pantalla del código, el pedido sigue ahí -->
-    <button class="qr-pill" id="qr-pill" hidden></button>
 
     <!-- MI MESA: con su primer pedido aceptado, el comensal pide más,
          llama al mesero o pide la cuenta desde aquí, sin código. -->
@@ -239,11 +244,12 @@
         </div>
     </div>
 
-    <!-- EN QUÉ VA EL PEDIDO
-         Solo lo que se sabe: cuándo se aceptó y cuánto suelen tardar esos
-         platos. Esta pantalla no ve la cocina, así que no cuenta lo que
-         pasa adentro. Tocarla abre "mi mesa". -->
-    <div id="order-tracker" class="order-tracker" style="display:none" role="button" tabindex="0" aria-label="Ver mi mesa">
+    <!-- EN QUÉ VA EL PEDIDO, Y QUÉ FALTA
+         Primero lo que todavía le toca hacer al comensal: mostrar el
+         código. Después solo lo que se sabe: cuándo se aceptó y cuánto
+         suelen tardar esos platos. Esta pantalla no ve la cocina, así que
+         no cuenta lo que pasa adentro. Tocarla abre el código o "mi mesa". -->
+    <div id="order-tracker" class="order-tracker" style="display:none" role="button" tabindex="0" aria-label="Ver mi pedido">
         <div class="tracker-live">
             <span class="tracker-live-dot"></span>
             <span id="tracker-donde">Tu pedido</span>
@@ -328,14 +334,14 @@
         </div>
     </div>
 
-    <script src="js/menu-data.js?v=202612231619"></script>
-    <script src="js/sync.js?v=202612231619"></script>
-    <script src="js/store.js?v=202612231619"></script>
-    <script src="js/servicio.js?v=202612231619"></script>
-    <script src="js/app.js?v=202612231619"></script>
-    <script src="js/pwa.js?v=202612231619"></script>
-    <script src="js/games.js?v=202612231619"></script>
-    <script src="js/tracker.js?v=202612231619"></script>
+    <script src="js/menu-data.js?v=202612231650"></script>
+    <script src="js/sync.js?v=202612231650"></script>
+    <script src="js/store.js?v=202612231650"></script>
+    <script src="js/servicio.js?v=202612231650"></script>
+    <script src="js/app.js?v=202612231650"></script>
+    <script src="js/pwa.js?v=202612231650"></script>
+    <script src="js/games.js?v=202612231650"></script>
+    <script src="js/tracker.js?v=202612231650"></script>
 
 </body>
 

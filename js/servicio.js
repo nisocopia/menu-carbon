@@ -4003,8 +4003,8 @@ const Servicio = (() => {
      *
      * `motivo` cuando no sale: 'negado' (fuera de hora), 'pase-vencido'
      * (la cuenta se cerró o pasó demasiado), 'espera' (ya hay uno de este
-     * celular esperando), 'ya-aceptado' (el que se quería cambiar ya lo
-     * aceptaron), 'no-salio' (la red).
+     * celular esperando), 'no-salio' (la red). Y del que se quería cambiar:
+     * 'ya-aceptado', 'ya-rechazado', o 'ya-no-esta' (se vació el servicio).
      */
     async function crearPedidoQR({ tipo, mesa, nombre, items, nota, codigo, pase, reemplaza, llave }) {
         const c = codigo || codigoSeguro(16);
@@ -4045,8 +4045,15 @@ const Servicio = (() => {
            no es lo mismo "ya cerramos" que "tu mesa ya pagó". */
         if (!horaDePedir().ok) return { ok: false, codigo: c, motivo: 'negado' };
         if (cambia) {
+            /* Si el viejo ya no espera, lo que rebotó es quererlo cambiar,
+               no el pedido. Sin decir cuál de las tres cosas pasó, el
+               celular se quedaba insistiendo con un pedido que ya no
+               existe, y no podía pedir nunca más. */
             const viejo = await Red.leer('pedidosqr/' + reemplaza, false);
-            if (viejo && viejo.estado === 'aceptado') return { ok: false, codigo: c, motivo: 'ya-aceptado' };
+            if (viejo === undefined) return { ok: false, codigo: c, motivo: 'no-salio' };
+            if (!viejo || viejo.estado === 'cancelado') return { ok: false, codigo: c, motivo: 'ya-no-esta' };
+            if (viejo.estado === 'aceptado')  return { ok: false, codigo: c, motivo: 'ya-aceptado' };
+            if (viejo.estado === 'rechazado') return { ok: false, codigo: c, motivo: 'ya-rechazado' };
         }
         if (conPase) {
             const mio = await Red.leer('servicio/clientes/' + pase, false);
@@ -4065,12 +4072,17 @@ const Servicio = (() => {
     /**
      * En qué va. `undefined` si no se pudo preguntar, para no decirle al
      * comensal nada que no se sabe.
+     *
+     * `enviado` es a qué hora lo mandó ESTE celular, con su propio reloj.
+     * El del comensal no está puesto en hora con la nube: con uno
+     * adelantado media hora, todo lo que mandaba salía "vencido" al
+     * momento y no podía pedir.
      */
-    function estadoDe(p, vida) {
+    function estadoDe(p, vida, enviado) {
         if (!p) return 'no-existe';
         if (p.estado === 'aceptado' || p.estado === 'rechazado' || p.estado === 'cancelado') return p.estado;
-        if (typeof p.creado === 'number' && Date.now() - p.creado > vida) return 'vencido';
-        return 'pendiente';
+        const lleva = enviado ? Date.now() - enviado : typeof p.creado === 'number' ? ahora() - p.creado : 0;
+        return lleva > vida ? 'vencido' : 'pendiente';
     }
 
     async function estadoPedidoQR(codigo) {
@@ -4085,12 +4097,12 @@ const Servicio = (() => {
      * eso se le dice la verdad: "no había costilla, el resto va a la
      * cocina", y no un "aceptado" a secas cuando faltó algo.
      */
-    async function leerPedidoQR(codigo) {
+    async function leerPedidoQR(codigo, enviado) {
         if (!FORMA_CODIGO.test(String(codigo || ''))) return { estado: 'no-existe' };
         const p = await Red.leer('pedidosqr/' + codigo, false);
         if (p === undefined) return undefined;
         return {
-            estado: estadoDe(p, VIDA_QR),
+            estado: estadoDe(p, VIDA_QR, enviado),
             mesaFinal: p && typeof p.mesaFinal === 'number' ? p.mesaFinal : null,
             total: p && typeof p.total === 'number' ? p.total : null,
             fuera: (p && typeof p.fuera === 'string') ? p.fuera : '',
