@@ -17,7 +17,7 @@
    de nadie.
 
    Lo que sí necesita es leerse de lejos: la pantalla de la cocina le
-   quedaba a tres metros y es un celular. Por eso las once mesas caben
+   quedaba a tres metros y es un celular. Por eso todas las mesas caben
    de un vistazo y los números son grandes.
 
    EL TURNO reemplaza a marcar los cubiertos. Si va por el ⑧, del ① al
@@ -25,9 +25,10 @@
    cuando una mesa se va: si la ① paga, la ② sigue siendo la ②.
    ============================================================ */
 
-let CFG = {};
-
 const $ = id => document.getElementById(id);
+
+const esc = t => String(t == null ? '' : t)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function toast(texto) {
     const t = $('toast');
@@ -121,7 +122,7 @@ function pintarRed() {
 }
 
 /* ============================================================
-   LAS ONCE MESAS
+   LAS MESAS
    ============================================================ */
 
 function pintar() {
@@ -132,22 +133,22 @@ function pintar() {
     // Las mesas que ya cobró el mesero se llevan su color con ellas
     limpiarMarcas();
 
-    const total  = Number(CFG.mesas) || 11;
     const turnos = Servicio.turnosDeSesion();
     const html   = [];
     let ocupadas = 0;
     let servidas = 0;
 
-    for (let n = 1; n <= total; n++) {
+    Servicio.mesasALaVista().forEach(({ n, nombre, conNombre }) => {
         const sesion = Servicio.sesionDeMesa(n);
+        const rotulo = `<span class="smesa-num ${conNombre ? 'nombre' : ''}">${esc(nombre)}</span>`;
 
         if (!sesion) {
             html.push(`
                 <div class="smesa">
-                    <span class="smesa-num">${n}</span>
+                    ${rotulo}
                     <span class="smesa-libre">libre</span>
                 </div>`);
-            continue;
+            return;
         }
 
         const cubiertos = Servicio.cubiertosDeSesion(sesion.id);
@@ -162,12 +163,12 @@ function pintar() {
         html.push(`
             <button class="smesa ocupada ${CLASE_MARCA[paso] || ''}" data-mesa="${n}">
                 <span class="smesa-turno">${turno || '·'}</span>
-                <span class="smesa-num">${n}</span>
+                ${rotulo}
                 <span class="smesa-cub">${cubiertos} ${cubiertos === 1 ? 'cubierto' : 'cubiertos'}</span>
                 ${paso ? `<span class="smesa-marca"><i class="fas fa-${
                     paso === 2 ? 'check' : 'utensils'}"></i></span>` : ''}
             </button>`);
-    }
+    });
 
     $('mesas').innerHTML = html.join('');
     pintarAvance(ocupadas, servidas);
@@ -404,7 +405,7 @@ function verMesa(n) {
     const sesion = Servicio.sesionDeMesa(n);
     if (!sesion) return;
     const cubiertos = Servicio.cubiertosDeSesion(sesion.id);
-    verCuenta(sesion.id, `Mesa ${n} · ${cubiertos} ${cubiertos === 1 ? 'cubierto' : 'cubiertos'}`);
+    verCuenta(sesion.id, `${Store.nombreMesa(n)} · ${cubiertos} ${cubiertos === 1 ? 'cubierto' : 'cubiertos'}`);
 }
 
 function verLlevar(sesionId) {
@@ -426,7 +427,7 @@ function verCuenta(sesionId, titulo) {
                 <span>${c.estado === 'entregado' ? 'ya salió' : 'en preparación'}</span>
             </div>
             <ul class="vmesa-items">
-                ${c.items.map(it => `
+                ${Servicio.agrupar(c.items).map(it => `
                     <li>
                         <span class="vmesa-cant">${it.cantidad}</span>
                         <span>
@@ -470,7 +471,6 @@ const cerrarMesa = () => $('hoja-mesa').classList.remove('open');
    ============================================================ */
 
 document.addEventListener('DOMContentLoaded', () => {
-    CFG = Store.getConfig();
     MARCAS = leerMarcas();
 
     $('lock-entrar').addEventListener('click', entrar);

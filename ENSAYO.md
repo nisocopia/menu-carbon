@@ -1,6 +1,6 @@
 # Ensayo antes del primer servicio
 
-Veinte minutos con los tres celulares, **antes de abrir**. No es por
+Media hora con los tres celulares, **antes de abrir**. No es por
 desconfianza del sistema: es que nadie ha tocado nunca estas pantallas y
 la primera vez que las toques no puede ser con seis mesas esperando.
 
@@ -98,8 +98,21 @@ Y déjalo pasar minuto y medio sin tocar nada:
 
 ## 3a. Se acaba el pollo
 
-**En el panel (pestaña Menú):** en *Lo que hay hoy*, escribe **3** en la fila
-del **Pollo**. Fíjate que debajo del nombre diga de qué platos come.
+**En el panel (pestaña Menú):** en *Lo que hay hoy*, pon cuatro números seguidos,
+tocando una casilla detrás de otra: **3** en el **Pollo**, **20** en la Carne, **15**
+en la Chuleta y **10** en la Costilla. Fíjate que debajo del nombre diga de qué
+platos come.
+
+- [ ] Los cuatro se quedan puestos **a la primera**, y al lado de cada uno dice
+      **Guardado**
+- [ ] Recarga el panel: los cuatro siguen ahí
+- [ ] Escribe `5.5` en el Matambre y toca fuera: dice que solo números enteros y
+      **no** borra nada
+
+Pon ese celular en **modo avión** y cambia la Carne a **18**:
+
+- [ ] Dice que **todavía no se guarda** y que se reintenta solo
+- [ ] Quita el modo avión: en unos segundos pasa a **Guardado** sin tocar nada
 
 **En el celular del mesero:** mesa 9, escribe `2p` y Enviar. Después `1ap`
 (pollo apanado) y Enviar.
@@ -136,6 +149,9 @@ Hacen falta **dos celulares**: el del mesero y el del asador.
 - [ ] Dice **6 Costilla** bajo "NO se mandó"
 - [ ] **Sus 2 colas sí salieron** — el resto del pedido no tiene la culpa
 - [ ] El aviso no se cierra hasta tocar *Entendido, voy a la mesa*
+
+Antes de seguir, en el panel toca **Quitar todos los números**: los pasos que vienen
+piden pollo y costilla.
 
 ## 3b. Un plato solo con patacones y ensalada
 
@@ -271,7 +287,8 @@ Envíalo para la **mesa 6** y, antes de que el mesero lo escanee, toca
 **Quítale el wifi al celular del mesero** (modo avión) y manda un pedido a la mesa 2.
 
 - [ ] Arriba sale en rojo **"1 sin enviar"**, parpadeando
-- [ ] El aviso dice **"anotado — SIN RED"**, no dice "enviado"
+- [ ] El aviso dice "enviando…" y a los dos o tres segundos **"anotado — SIN
+      RED"**; no dice "enviado"
 - [ ] Al asador **no** le llegó (correcto: todavía no salió)
 
 **Vuelve a poner el wifi.** Sin recargar nada:
@@ -414,25 +431,68 @@ todavia.** Cobra primero uno; espera diez segundos; toca Efectivo en el otro.
 - [ ] Al segundo le dice **"Esa cuenta ya estaba cobrada"**, no "Pedido
       cobrado", y lo devuelve a las mesas
 
-## 14. Corregir a tiempo, y no poder despues
+## 14. Corregir: los primeros 3 minutos
 
 **En el celular del mesero:** mesa 4, escribe `1p`, Enviar.
 
-- [ ] Debajo de la tanda sale **"Se puede corregir entero"** con los
-      segundos bajando
+- [ ] **Asador:** la tarjeta sale **enseguida**, no a los tres minutos
+- [ ] **Mesero:** debajo de la tanda dice **"Editable completo – quedan 2:5…"**,
+      con los segundos bajando
 - [ ] Tocas **Editar**, cambias el pollo por chuleta, Guardar cambios
-- [ ] **Asador:** la tarjeta se actualiza sola, con el **mismo codigo**
+- [ ] **Asador:** la tarjeta se actualiza sola, y **no** dice EDITADO
 
-Espera un minuto largo y vuelve a esa mesa.
+Deja esa mesa abierta y espera a que se acaben los tres minutos.
 
-- [ ] Ahora el boton dice **"Agregar bebida o porcion"**
-- [ ] Al abrirlo, la chuleta esta ahi pero **no se puede tocar**
-- [ ] Agregas una cola → si deja
-- [ ] Intentas agregar otro pollo → dice que ya paso el minuto
+- [ ] El cartel cambia **solo** a **"Solo acompañantes – en preparación (va en la
+      posición 1)"**, y el botón a **Cambiar acompañantes o bebidas**
+- [ ] Al abrirlo, la chuleta tiene un candado: **no** se puede quitar ni cambiar
+- [ ] Tócala y quítale la **ensalada** → Listo → Guardar cambios
+- [ ] **Asador:** la tarjeta dice **EDITADO**, la hora y *Chuleta: completo → sin
+      ensalada*. El plato también va marcado
+- [ ] Recarga la pantalla del asador: la etiqueta **sigue ahí**
+- [ ] Ábrela otra vez y agrega una cola → sí deja
+- [ ] Agrega otro pollo → sale como **tanda nueva**, `M4b`
+
+**Sin señal:** manda `1p` a la mesa 6, toca **Editar**, cámbialo por `1c`, pon el
+celular en modo avión y guarda.
+
+- [ ] Dice **"Sin conexión: el cambio NO se guardó"** y lo escrito sigue ahí
+- [ ] Quita el modo avión y guarda otra vez → entra
+
+## 14b. La cola del asador: las cinco mesas
+
+La más importante de corregir. Empieza con la pantalla del asador **vacía**.
+
+**En el celular del mesero**, manda una por una y en este orden:
+
+| Puesto | Mesa | Escribe |
+|---|---|---|
+| 1 | 3 | `3ch 2p` |
+| 2 | 2 | `2p` |
+| 3 | 5 | `5c` |
+| 4 | 8 | `1p` |
+| 5 | 1 | `3ch` |
+
+- [ ] **Asador:** salen las cinco, numeradas del 1 al 5 en ese orden
+
+**Espera tres minutos** desde la última y entra a cada mesa:
+
+- [ ] Mesas 3, 2, 5 y 8: **"Solo acompañantes – en preparación"**, con su posición
+- [ ] Mesa 1: **"Editable completo – posición 5 en cola"**
+- [ ] En la mesa 1, **Editar**, cambia una chuleta por un pollo y guarda →
+      **Asador:** *EDITADO … Chuleta → Pollo Asado*
+
+Ahora lo que de verdad importa. **Mesero:** toca **Editar** en la mesa 1, quita una
+chuleta y **no guardes**. **Asador:** mantén **Ya lo saqué** en la mesa 3.
+
+- [ ] La mesa 1 pasa a la posición **4** y **se bloquea sola** en el celular del
+      mesero, sin tocar nada. Le dice por qué, y la chuleta vuelve
+- [ ] La proteína ya no se puede cambiar; la ensalada y la menestra, sí
+- [ ] **Anula** la mesa 2 → **Asador:** las demás suben otro puesto
 
 ## 15. Que no se pueda anular lo que ya salio
 
-**En el asador:** manten apretado **2 segundos** en un pedido de la mesa 4.
+**En el asador:** manten apretado **un segundo** en un pedido de la mesa 4.
 
 - [ ] Se ve una **barra que avanza**; si sueltas antes, no pasa nada
 - [ ] Al completarse, sale del tablero
@@ -440,6 +500,8 @@ Espera un minuto largo y vuelve a esa mesa.
 **En el mesero:** vuelve a la mesa 4.
 
 - [ ] Ya **no hay boton de Anular**: en su lugar dice que el asador ya lo saco
+- [ ] La tanda dice **"Solo bebidas y porciones – ya salió de la parrilla"**: una
+      cola se agrega, los platos ya no se tocan
 
 ## 16. La cocina marca plato por plato
 
@@ -537,17 +599,19 @@ al ajillo).
 
 - [ ] La pregunta dice **1 plato en la mesa**, no tres
 
-**Corregir:** mesa 10, escribe `2p`, Enviar y Enviar. Enseguida —dentro del
-minuto— toca **Editar**, agrega `1c` y toca **Guardar cambios**.
+**Corregir:** mesa 10, escribe `2p`, Enviar y Enviar. Enseguida —dentro de los 3
+minutos— toca **Editar**, agrega `1c` y toca **Guardar cambios**.
 
 - [ ] La pregunta sale con **3 platos en la mesa** y lo que ya tenía (0 de
       lenteja); toca **+** y **Guardar cambios**
 - [ ] **Cocina:** la tarjeta se actualiza sola: *1 de lenteja · 2 de frejol*
 
-Pasado el minuto, en esa misma mesa toca **Agregar bebida o porción**:
+Pasados los 3 minutos, en esa misma mesa toca **Cambiar acompañantes o bebidas**:
 
-- [ ] Lo que está en marcha **no se puede cambiar**, y su menestra tampoco
-- [ ] Agrega `1p` y Enviar → la pregunta es solo por ese pollo, y sale como
+- [ ] Los platos salen con candado, y debajo hay un renglón **Menestra de la mesa**
+- [ ] Toca **Cambiar**, ponle **+** y guarda → **Cocina:** *2 de lenteja · 1 de
+      frejol*, y la tarjeta dice **EDITADO**
+- [ ] Agrega `1p` y guarda → la pregunta es solo por ese pollo, y sale como
       tanda nueva
 
 **Desde el celular de un cliente:** pide **dos** pollos para la mesa 9.
@@ -557,6 +621,31 @@ Pasado el minuto, en esa misma mesa toca **Agregar bebida o porción**:
 - [ ] Toca **+** una vez → **Cocina:** *MENESTRA · 1 de lenteja · 1 de frejol*
 - [ ] Si el cliente ya marcó la lenteja en su celular, la pregunta sale con
       eso puesto y lo dice: se confirma de un toque
+
+## 21. Una mesa y un plato nuevos
+
+Con **tu** cuenta, en `panel.html` → pestaña **Mesas y platos**. Usa una mesa y un
+plato que vayas a tener de verdad: no se borran, solo se desactivan.
+
+**La mesa.** Deja la comanda abierta en el celular del mesero. En el panel, **Agregar
+mesa** → `12` → Guardar.
+
+- [ ] En la comanda sale la mesa 12 en unos segundos, **sin recargar**
+- [ ] Agregar otra vez `12`, o `mesa 12` → **"Ya existe Mesa 12"**
+- [ ] Agrega `Patio` → sale con su nombre
+- [ ] Manda un pedido a `Patio` y desactívala: el panel avisa que tiene una cuenta
+      abierta, y el mesero **la sigue viendo**. Al cobrarla, deja de salir
+
+**El plato.** **Agregar plato** → `Lomo Fino`, precio `0`, categoría Parrillas.
+
+- [ ] No lo deja guardar: pide un precio mayor que 0
+- [ ] Ponle `6.50`, en *Proteína o plato base* **Ninguna de estas**, las **dos**
+      menestras, y **4** en *Cuánto hay hoy* → Guardar
+- [ ] En unos segundos sale en la comanda y en la carta del cliente
+- [ ] Pídelo en la mesa 3: pregunta la menestra, le sale al asador, y en la comanda
+      dice que **quedan 3**
+- [ ] Pasados los 3 minutos tiene candado como los demás, y la ensalada se le quita
+- [ ] Desactívalo: ya no sale para pedir, y en la mesa 3 **sigue en la cuenta**
 
 ---
 
@@ -568,7 +657,8 @@ servicio** → escribe `BORRAR`.
 - [ ] Todas las mesas quedan libres
 - [ ] Los números vuelven a cero
 
-El menú, los precios y las bebidas guardadas **no** se tocan.
+El menú, los precios y las bebidas guardadas **no** se tocan. Las mesas y los platos
+que creaste solo para probar, desactívalos en **Mesas y platos**.
 
 ---
 

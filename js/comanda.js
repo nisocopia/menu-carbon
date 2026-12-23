@@ -29,13 +29,16 @@ let nombreLlevar = '';       // lo que se está escribiendo en "nombre del pedid
 let borrador    = [];        // la tanda que se está armando
 let editando    = null;      // uid del ítem abierto en la hoja de modificar
 let separado    = null;      // { de, uid } si la hoja separó un plato de su fila
-let editandoTanda = null;    // { id, modo } cuando se está corrigiendo una tanda ya enviada
+let editandoTanda = null;    // { id, modo, permiso } cuando se está corrigiendo una tanda ya enviada
+let guardando   = false;     // hay una corrección esperando a que la nube diga que sí
 let seleccion   = new Map(); // lo que se va a cobrar
 
 /* La pregunta del final, "¿cuántos con menestra de lenteja?", mientras
-   está abierta: { para, contadas: { cantidad, lenteja } | null,
+   está abierta: { para, contadas: { cantidad, lenteja } | null, nuevas,
    lineas: [{ nombre, detalle, cantidad, lenteja }] }. Los platos de la
-   mesa se cuentan juntos; cada línea es algo que dice la suya. */
+   mesa se cuentan juntos; cada línea es algo que dice la suya. `nuevas`
+   son los de la mesa que, al corregir una tanda en marcha, salen aparte:
+   llevan su propia cuenta. */
 let pregunta = null;
 /* Lo que se acaba de contestar, para el envío que va justo detrás. La
    cuenta de la mesa no queda escrita en ningún plato: viaja aquí. */
@@ -69,13 +72,29 @@ function toast(texto) {
  * "enviado" cuando está atorada en la cola sería lo peor que puede
  * hacer este sistema: uno se queda tranquilo y la cocina nunca se
  * entera.
+ *
+ * AL REVÉS TAMBIÉN. Esto se preguntaba en el mismo instante de tocar
+ * Enviar, con el pedido todavía en el aire, y la respuesta era siempre
+ * SIN RED, con la tanda ya puesta delante del parrillero. Un aviso que
+ * sale en todos los pedidos no avisa de nada el día que es verdad: se
+ * espera a saber qué pasó, que casi siempre es menos de un segundo.
  */
-function avisarEnviada(comanda) {
+async function avisarEnviada(comanda) {
     const codigo = comanda.codigo || Servicio.codigoDe(comanda);
-    toast(Servicio.hayLinea()
-        ? codigo + ' enviado'
-        : codigo + ' anotado — SIN RED, la cocina todavía no lo ve');
+    const turno = ultimoAviso = {};
+    toast(codigo + ' enviando…');
+    for (let i = 0; i < 25 && Servicio.comoSalio(comanda.id) === 'en-camino'; i++) {
+        await new Promise(sigue => setTimeout(sigue, 100));
+    }
+    if (turno !== ultimoAviso) return;          // ya se mandó otro: se habla de ese
+
+    toast(codigo + {
+        'salio':     ' enviado',
+        'en-camino': ' anotado — SIN RED, la cocina todavía no lo ve',
+        'rechazada': ' NO salió: la nube lo rechazó'
+    }[Servicio.comoSalio(comanda.id)]);
 }
+let ultimoAviso = null;
 
 /* ============================================================
    1. ENTRAR
@@ -253,7 +272,7 @@ function pintarEntrantes() {
                 return `
                 <div class="entrante">
                     <div class="entrante-top">
-                        <strong>${e.mesa ? 'Mesa ' + e.mesa : 'Sin mesa'}</strong>
+                        <strong>${e.mesa ? esc(Store.nombreMesa(e.mesa)) : 'Sin mesa'}</strong>
                         <span>hace ${espera} min · ${money(total)}</span>
                     </div>
                     <div class="entrante-items">
@@ -298,17 +317,21 @@ function confirmarEntrante(llave, platos, boton, menestra) {
    menestra se sigue confirmando de un toque. */
 function pedirConfirmar(llave, boton) {
     const e = Servicio.getEntrantes().find(x => x.llave === llave);
-    if (e && Servicio.menestrasDe(e.items)) {
+    if (e && preguntaMenestra(e.items)) {
         return abrirPregunta({
             para: 'entrante', llave, mesa: e.mesa, items: e.items,
             contadas: contadasDe(e.items.filter(Servicio.menestraContada), 0),
-            lineas: e.items.map((it, i) => Servicio.pideMenestra(it) && !Servicio.menestraContada(it)
+            lineas: e.items.map((it, i) => Servicio.menestraPropia(it)
                 ? { i, nombre: it.nombre, detalle: '', cantidad: it.cantidad, lenteja: 0 } : null)
                 .filter(Boolean)
         });
     }
     return confirmarEntrante(llave, undefined, boton);
 }
+
+/** ¿Hay algo que preguntar de la menestra de esos platos? */
+const preguntaMenestra = items =>
+    items.some(it => Servicio.menestraContada(it) || Servicio.menestraPropia(it));
 
 /**
  * Lo que se respondió de un pedido del comensal: la cuenta de la mesa,
@@ -586,7 +609,7 @@ function carnesDeLaRevision(it) {
         <div class="rev-carnes">
             <span>${it.acabada ? `Se acabó la ${esc(it.acabada)}. ` : ''}Escoge ${p.elegir.cuantas} carnes:</span>
             <div class="mod-chips">
-                ${p.elegir.entre.map(id => {
+                ${Servicio.carnesDelMixto(p, puestas).map(id => {
                     const c = Store.findPlato(id);
                     const veces = puestas.filter(e => e === id).length;
                     const hay = c && seVende(c);
@@ -630,7 +653,7 @@ function pintarRevision() {
     if (rv.cuenta) {
         donde = `
             <div class="rev-bloque rev-cuenta">
-                <b>${esc(rv.cuenta.mesa ? 'Mesa ' + rv.cuenta.mesa : rv.cuenta.nombre + ' · para llevar')}</b>
+                <b>${esc(rv.cuenta.mesa ? Store.nombreMesa(rv.cuenta.mesa) : rv.cuenta.nombre + ' · para llevar')}</b>
                 <span>Se suma a su cuenta. Ya escaneaste su primer pedido: no hace falta volver a la mesa.</span>
             </div>`;
     } else if (deMas) {
@@ -640,23 +663,23 @@ function pintarRevision() {
         donde = `
             <div class="rev-bloque rev-aviso-cuenta">
                 <i class="fas fa-triangle-exclamation"></i>
-                <span>No encuentro la cuenta de este celular${p.paseMesa ? ` (era la mesa ${Number(p.paseMesa)})` : ''}:
+                <span>No encuentro la cuenta de este celular${p.paseMesa ? ` (era ${esc(Store.laMesa(p.paseMesa))})` : ''}:
                       se cobró o todavía no llega a esta pantalla. Si siguen sentados, escoge su mesa; si ya se fueron, recházalo.</span>
             </div>`;
     }
     if (rv.cuenta) {
         // ya está dicho dónde va
     } else if (modo === 'mesa') {
-        const total = Number(CFG.mesas) || 11;
         donde += `
             <div class="rev-bloque">
                 <h3>¿En qué mesa está? <em>Confírmalo mirando la mesa</em></h3>
                 <div class="rev-mesas">
-                    ${Array.from({ length: total }, (_, i) => i + 1).map(n => `
-                        <button class="rev-mesa ${rv.mesa === n ? 'on' : ''}" data-rev-mesa="${n}">${n}</button>`).join('')}
+                    ${Servicio.mesasALaVista().map(m => `
+                        <button class="rev-mesa ${m.conNombre ? 'nombre' : ''} ${rv.mesa === m.n ? 'on' : ''}"
+                                data-rev-mesa="${m.n}">${esc(m.nombre)}</button>`).join('')}
                 </div>
                 ${p.mesa && rv.mesa !== Number(p.mesa)
-                    ? `<p class="rev-nota">El cliente marcó la mesa ${Number(p.mesa)}.</p>` : ''}
+                    ? `<p class="rev-nota">El cliente marcó ${esc(Store.laMesa(p.mesa))}.</p>` : ''}
             </div>`;
     } else if (modo === 'llevar') {
         const otro = rv.nombre.trim() && Servicio.llevarPorNombre(rv.nombre);
@@ -735,10 +758,10 @@ function pedirAceptar() {
     if (incompletos.length) { toast('Escoge primero las carnes del mixto.'); return; }
     if (!salen.length) { toast(MOTIVO_QR['sin-platos']); return; }
 
-    if (Servicio.menestrasDe(salen)) {
+    if (preguntaMenestra(salen)) {
         const contadas = salen.filter(Servicio.menestraContada);
         const deLenteja = contadas.filter(it => it.menestra === 'lenteja').reduce((n, it) => n + it.cantidad, 0);
-        const lineas = salen.map((it, i) => Servicio.pideMenestra(it) && !Servicio.menestraContada(it)
+        const lineas = salen.map((it, i) => Servicio.menestraPropia(it)
             ? { i, nombre: it.nombre, detalle: '', cantidad: it.cantidad,
                 lenteja: it.menestra === 'lenteja' ? it.cantidad : 0 } : null).filter(Boolean);
         const dijo = deLenteja + lineas.reduce((n, l) => n + l.lenteja, 0);
@@ -975,10 +998,9 @@ function pintarDomicilioResuelto(p) {
 }
 
 function pintarMesas() {
-    const total = Number(CFG.mesas) || 11;
     const html = [];
 
-    for (let n = 1; n <= total; n++) {
+    Servicio.mesasALaVista().forEach(({ n, nombre, conNombre }) => {
         const sesion = Servicio.sesionDeMesa(n);
         // La cuenta es de la MESA: si por lo que sea quedó con dos
         // sesiones abiertas, aquí salen las dos sumadas y no se pierde
@@ -991,13 +1013,13 @@ function pintarMesas() {
 
         html.push(`
             <button class="mesa ${ocupada ? 'ocupada' : ''}" data-mesa="${n}">
-                <span class="mesa-num">${n}</span>
+                <span class="mesa-num ${conNombre ? 'nombre' : ''}">${esc(nombre)}</span>
                 ${ocupada
                     ? `<span class="mesa-saldo">${money(cuenta.saldo)}</span>
                        <span class="mesa-tiempo">${desde} min</span>`
                     : `<span class="mesa-libre">libre</span>`}
             </button>`);
-    }
+    });
 
     $('mesas-grid').innerHTML = html.join('');
     pintarLlevar();
@@ -1081,6 +1103,7 @@ function pintarMesa() {
 function pintarTandasPrevias() {
     const cont = $('tandas-previas');
     const r = ref();
+    permisosPintados.clear();
 
     if (!r || !Servicio.sesionesDe(r).length) { cont.innerHTML = ''; return; }
 
@@ -1124,9 +1147,10 @@ function pintarTandasPrevias() {
  * botón que rebota enseña a desconfiar de la pantalla.
  */
 function previaHtml(c) {
-    const modo   = Servicio.edicionDe(c);
-    const quedan = Servicio.graciaRestante(c);
-    const anular = Servicio.puedeAnular(c);
+    const permiso = Servicio.permisoDeEdicion(c);
+    const modo    = permiso.modo;
+    const anular  = Servicio.puedeAnular(c);
+    permisosPintados.set(c.id, permiso);
 
     return `
         <div class="previa ${c.estado === 'entregado' ? 'entregada' : ''}">
@@ -1136,20 +1160,17 @@ function previaHtml(c) {
                     ${c.estado === 'entregado' ? 'Entregado' : c.sacado ? 'Ya salió' : 'En preparación'}
                 </span>
             </div>
-            <div class="previa-items">${c.items.map(lineaCorta).join(' · ')}</div>
+            <div class="previa-items">${Servicio.agrupar(c.items).map(lineaCorta).join(' · ')}</div>
             ${menestraPrevia(c)}
 
-            ${modo === 'todo' ? `
-                <div class="previa-gracia">
-                    <i class="fas fa-stopwatch"></i>
-                    Se puede corregir entero <b>${quedan}s</b>
-                </div>` : ''}
+            ${modo === 'no' ? '' : cartelPermiso(permiso, 'permiso-' + c.id)}
 
             <div class="previa-btns">
                 ${modo !== 'no' ? `
                     <button class="previa-editar" data-editar="${c.id}">
                         <i class="fas fa-pen"></i>
                         ${modo === 'todo' ? 'Editar'
+                          : modo === 'acompanantes' ? 'Cambiar acompañantes o bebidas'
                           /* Ya servida: lo que se puede es CAMBIAR la bebida que
                              la mesa ya no quiere, no solo sumar otra. */
                           : c.estado === 'entregado' ? 'Cambiar bebida o porción'
@@ -1161,6 +1182,38 @@ function previaHtml(c) {
                         ? `<span class="previa-nopuede">${anular.motivo}</span>` : '')}
             </div>
         </div>`;
+}
+
+/**
+ * Qué se le puede cambiar a una tanda en este momento, y por qué:
+ * "Editable completo – posición 6 en cola", "Solo acompañantes – en
+ * preparación". El mismo cartel en la tanda y mientras se corrige.
+ */
+const cartelPermiso = (permiso, id) =>
+    `<div class="previa-permiso ${permiso.modo}" id="${id}">${textoPermiso(permiso)}</div>`;
+
+const textoPermiso = p => `
+    <i class="fas ${p.modo !== 'todo' ? 'fa-lock' : p.restan ? 'fa-stopwatch' : 'fa-check'}"></i>
+    <span>${p.motivo}${p.modo === 'acompanantes' && p.posicion ? ` <em>(va en la posición ${p.posicion})</em>` : ''}</span>`;
+
+/* Con qué permiso se dibujó cada tanda. Mientras corren los minutos de
+   cambio total, el cartel cuenta hacia atrás cada segundo sin volver a
+   dibujar nada; cuando se acaban, se dibuja otra vez. Lo que mueve la
+   cola llega por la nube y redibuja solo. */
+const permisosPintados = new Map();
+
+function contarHaciaAtras() {
+    if (editandoTanda && editandoTanda.permiso && editandoTanda.permiso.restan) vigilarEdicion();
+    if ($('vista-mesa').hidden) return;
+
+    for (const [id, antes] of permisosPintados) {
+        if (!antes.restan) continue;
+        const permiso = Servicio.permisoDeEdicion(Servicio.getComandas()[id]);
+        const cartel = $('permiso-' + id);
+        if (!permiso.restan || permiso.modo !== antes.modo || !cartel) { pintarTandasPrevias(); return; }
+        permisosPintados.set(id, permiso);
+        cartel.innerHTML = textoPermiso(permiso);
+    }
 }
 
 const lineaCorta = it =>
@@ -1365,7 +1418,7 @@ function pintarTodoElMenu() {
 
 /* ---------- El borrador ---------- */
 
-/* Antes, pasado el minuto, aquí solo se dejaban meter bebidas y
+/* Antes, con la tanda en marcha, aquí solo se dejaban meter bebidas y
    porciones: cualquier otra cosa se rechazaba con un aviso. Era lo
    único que se podía hacer mientras un agregado se guardaba encima del
    ticket que la cocina ya tenía. Ahora lo que hay que cocinar sale como
@@ -1373,6 +1426,8 @@ function pintarTodoElMenu() {
    cualquier hora — que es lo que pasa en el salón. */
 
 function agregarAlBorrador(plato, cantidad) {
+    if (guardando) return;
+
     /* El último candado. Los botones ya salen apagados, pero al pedido
        se llega por cuatro caminos —tecleo, botón rápido, menú largo,
        sugerencia— y este es el único por el que pasan todos.
@@ -1411,7 +1466,7 @@ function agregarAlBorrador(plato, cantidad) {
        Salvo una cosa: en una tanda ya en marcha, un arroz más no se le
        suma al arroz que la cocina ya tiene contado — hace su propia
        línea, y esa saldrá como tanda aparte. */
-    const igual = borrador.find(i => i.platoId === plato.id && !i.bloqueado && !i.sin.length &&
+    const igual = borrador.find(i => i.platoId === plato.id && !i.bloqueado && !i.fijo && !i.sin.length &&
                                      !i.cambio && !i.termino && i.llevar === paraLlevar &&
                                      !i.nota && !i.elegidas.length && !i.menestra &&
                                      !(saleAparte(plato.id) && yaVenia(i)));
@@ -1470,16 +1525,19 @@ function pintarBorrador() {
         ${editandoTanda ? `
             <div class="editando-aviso">
                 <i class="fas fa-pen"></i>
-                Corrigiendo <b>${editandoTanda.codigo}</b>
-                ${editandoTanda.modo !== 'agregados' ? ''
-                  /* "Ya está en marcha" no vale para una tanda servida: la
-                     comida no está en marcha, está en la mesa. */
-                  : editandoTanda.entregado
-                    ? '— ya se sirvió. Solo se puede tocar la bebida y las porciones; lo que agregues para cocinar sale como tanda nueva.'
-                    : '— lo de arriba ya está en marcha. Lo que agregues para cocinar sale como tanda nueva y hace su turno.'}
-            </div>` : ''}
+                <div>
+                    Corrigiendo <b>${editandoTanda.codigo}</b>
+                    ${loQueSePuede()}
+                </div>
+            </div>
+            ${editandoTanda.permiso ? cartelPermiso(editandoTanda.permiso, 'permiso-edicion') : ''}
+            ${editandoTanda.aviso ? `
+                <div class="editando-cambio">
+                    <i class="fas fa-triangle-exclamation"></i> <span>${editandoTanda.aviso}</span>
+                </div>` : ''}` : ''}
         <h2 class="borrador-titulo">${editandoTanda ? 'Cómo queda la tanda' : 'Esta tanda'}</h2>
         ${borrador.map(bitemHtml).join('')}
+        ${filaMenestraMesa()}
         ${tarrina ? filaTarrina(tarrina) : ''}`;
 
     const total = borrador.reduce((s, i) => s + i.precio * i.cantidad, 0)
@@ -1519,6 +1577,20 @@ function refrescarStock() {
     });
 }
 
+/** Lo que se puede hacer en esta corrección, en una frase. */
+function loQueSePuede() {
+    if (editandoTanda.modo === 'todo') return '';
+    if (editandoTanda.modo === 'acompanantes') {
+        return '— el parrillero ya la tiene: la proteína no se cambia. Toca un plato para cambiarle los ' +
+               'acompañantes. Lo que agregues para cocinar sale como tanda nueva.';
+    }
+    /* "Ya está en marcha" no vale para una tanda servida: la comida no
+       está en marcha, está en la mesa. */
+    return editandoTanda.entregado
+        ? '— ya se sirvió. Solo se puede tocar la bebida y las porciones; lo que agregues para cocinar sale como tanda nueva.'
+        : '— lo de arriba ya salió de la parrilla. Lo que agregues para cocinar sale como tanda nueva y hace su turno.';
+}
+
 /** Va siempre al final y no se toca: es para ver de dónde salen los centavos. */
 const filaTarrina = t => `
     <div class="bitem automatico">
@@ -1534,14 +1606,31 @@ function bitemHtml(it) {
     const p = Store.findPlato(it.platoId);
     const faltaElegir = p && p.elegir && it.elegidas.length !== p.elegir.cuantas;
 
-    // Lo que ya estaba en la tanda cuando pasó el minuto: se ve, no se toca
+    // Lo que ya salió, o no tiene acompañantes que cambiarle: se ve, no se toca
     if (it.bloqueado) {
         return `
         <div class="bitem bloqueado">
             <div class="bitem-cant"><span>${it.cantidad}</span></div>
             <div class="bitem-info">
                 <span class="bitem-nom">${Servicio.nombreDeItem(it)}</span>
-                ${detalleItem(it, false) || '<span class="bitem-det">ya está en la parrilla</span>'}
+                ${detalleItem(it, false) || `<span class="bitem-det">${
+                    !editandoTanda || editandoTanda.modo === 'acompanantes' ? 'ya está en la parrilla'
+                    : editandoTanda.entregado ? 'ya se sirvió' : 'ya salió de la parrilla'}</span>`}
+            </div>
+            <span class="bitem-pre">${money(it.precio * it.cantidad)}</span>
+        </div>`;
+    }
+
+    /* En la parrilla: el plato y cuántos son no se tocan —van sin sus
+       botones y con candado—, pero se abre para los acompañantes. */
+    if (it.fijo) {
+        return `
+        <div class="bitem fijo" data-uid="${it.uid}">
+            <div class="bitem-cant"><i class="fas fa-lock" title="La proteína ya no se cambia"></i><span>${it.cantidad}</span></div>
+            <div class="bitem-info" data-mod="${it.uid}">
+                <span class="bitem-nom">${Servicio.nombreDeItem(it)}</span>
+                ${detalleItem(it, false)}
+                <span class="bitem-abre">Cambiar acompañantes</span>
             </div>
             <span class="bitem-pre">${money(it.precio * it.cantidad)}</span>
         </div>`;
@@ -1601,9 +1690,9 @@ function bitemHtml(it) {
 const exentoDeMenestra = it =>
     !!editandoTanda && yaVenia(it) && it.menestra === undefined;
 
-/** ¿Se le puede decir aquí de qué es su menestra? */
+/** ¿Se le puede decir aquí de qué es su menestra? No, si ese plato solo sale con una. */
 const menestraEditable = it =>
-    !it.bloqueado && !it.automatico && Servicio.pideMenestra(it);
+    !it.bloqueado && !it.automatico && Servicio.pideMenestra(it) && !Servicio.menestraFija(it);
 
 /** Va en la cuenta de la mesa: se dice cuántos, no cuál. */
 const menestraContada = it => menestraEditable(it) && Servicio.menestraContada(it);
@@ -1618,7 +1707,7 @@ const faltaMenestra = it =>
 
 /** Lo que se manda: los platos de la mesa no llevan la suya, la lleva la cuenta de la tanda. */
 const sinLaDeLaMesa = items => items.map(it => {
-    if (!menestraContada(it)) return it;
+    if (!menestraContada(it) || (yaVenia(it) && !llevaCuenta())) return it;
     const { menestra, ...resto } = it;
     return resto;
 });
@@ -1626,6 +1715,58 @@ const sinLaDeLaMesa = items => items.map(it => {
 /** "falta 1", "faltan 2": la frase sigue al número. */
 const cuantasFaltan = n => `${n === 1 ? 'falta' : 'faltan'} ${n}`;
 const cuantasSobran = n => `${n === 1 ? 'sobra' : 'sobran'} ${n}`;
+
+/** Los platos de la mesa que siguen en su tanda, y los que salen aparte. */
+const contadosDeSiempre = () => borrador.filter(it => menestraContada(it) && !vaAparte(it));
+const contadosAparte    = () => borrador.filter(it => menestraContada(it) && vaAparte(it));
+const cuantosSon = items => items.reduce((n, it) => n + it.cantidad, 0);
+
+/**
+ * Con la tanda en marcha, ¿la cuenta de la mesa sigue siendo la de esos
+ * platos? Si a uno se le quitó la menestra sobra una, y hay que decir
+ * cuál. Una tanda que nunca tuvo cuenta es de antes de preguntarse: no se
+ * le inventa.
+ */
+function cuentaDescuadrada() {
+    const son = cuantosSon(contadosDeSiempre());
+    return son > 0 && editandoTanda.contados !== null && editandoTanda.contados !== son;
+}
+
+/**
+ * ¿Hay que preguntar la menestra antes de mandar? En un pedido, y en una
+ * tanda que se puede corregir entera, siempre que haya platos de la mesa
+ * que la lleven. Con la tanda en marcha, solo si algo la movió: a quien
+ * agrega una cola no se le pregunta por la lenteja.
+ */
+function hayQuePreguntar() {
+    if (borrador.some(faltaMenestra)) return true;
+    if (!editandoTanda || editandoTanda.modo === 'todo') return borrador.some(menestraContada);
+    return contadosAparte().length > 0 || cuentaDescuadrada();
+}
+
+/**
+ * La menestra de la mesa, a la vista mientras se corrige una tanda en
+ * marcha: es el acompañante que más se cambia, y no está en ningún plato.
+ */
+function filaMenestraMesa() {
+    if (!editandoTanda || editandoTanda.modo !== 'acompanantes') return '';
+    const son = cuantosSon(contadosDeSiempre());
+    if (!son) return '';
+
+    const { lenteja, contados } = editandoTanda;
+    const dicho = contados === null ? 'sin decir'
+        : cuentaDescuadrada() ? 'cambió cuántos la llevan: hay que decirla otra vez'
+        : [[lenteja, 'lenteja'], [son - lenteja, 'frejol']].filter(([n]) => n > 0)
+            .map(([n, clase]) => `${n} de ${Servicio.nombreMenestra(clase)}`).join(' · ');
+    return `
+        <div class="bitem menestra-mesa">
+            <div class="bitem-info" data-menestra-mesa="1">
+                <span class="bitem-nom">Menestra de la mesa</span>
+                <span class="bitem-det">${dicho}</span>
+            </div>
+            <button class="previa-editar" data-menestra-mesa="1"><i class="fas fa-pen"></i> Cambiar</button>
+        </div>`;
+}
 
 /** Las fichas de la hoja de un plato, para cuando la dicen al principio. */
 const fichasMenestra = actual => Servicio.clasesMenestra().map(clase => `
@@ -1663,6 +1804,21 @@ const cuentaDicha = contadas => contadas
     ? { lenteja: contadas.lenteja, frejol: contadas.cantidad - contadas.lenteja } : null;
 
 /**
+ * Saca de una fila unos cuantos platos y los devuelve como fila aparte,
+ * todavía iguales. `de` es la fila de la que salieron y `uids` cuáles
+ * son: corrigiendo una tanda, cada plato que ya estaba tiene que volver a
+ * su sitio.
+ */
+function separarDe(it, cuantos) {
+    const suyos = (it.uids || []).slice(it.cantidad - cuantos, it.cantidad);
+    const otra = { ...it, uid: suyos[0] || Servicio.nuevoId(), cantidad: cuantos, de: it.de || it.uid,
+                   uids: suyos.length ? suyos : undefined, sin: [...it.sin], elegidas: [...it.elegidas] };
+    it.cantidad -= cuantos;
+    if (it.uids) it.uids = it.uids.slice(0, it.cantidad);
+    return otra;
+}
+
+/**
  * Lo que una tanda ya decía de los de la mesa que eran de lenteja: su
  * cuenta, o lo que decía cada plato cuando cada uno decía la suya. Es
  * con lo que sale la pregunta al corregirla.
@@ -1673,12 +1829,31 @@ function lentejaGuardada(c) {
         .reduce((n, it) => n + it.cantidad, 0);
 }
 
-/** Antes de enviar: los platos de la mesa y las filas que dicen la suya, con lo que ya se sepa. */
+/** Cuántos platos cubre la cuenta de una tanda, o null si no tiene. */
+function contadosGuardados(c) {
+    if (!c.menestra || typeof c.menestra !== 'object') return null;
+    const m = Servicio.menestraDeComanda(c);
+    return m && !m.faltan && !m.sobran
+        ? cuantosSon(c.items.filter(Servicio.menestraContada))
+        : (Number(c.menestra.lenteja) || 0) + (Number(c.menestra.frejol) || 0);
+}
+
+/**
+ * Antes de enviar: los platos de la mesa y las filas que dicen la suya,
+ * con lo que ya se sepa.
+ *
+ * Con la tanda en marcha se pregunta solo lo que falta: lo nuevo, y lo
+ * que se descuadró. Lo demás ya está dicho, y si hay que cambiarlo tiene
+ * su botón: a quien agrega un pollo no se le repasa la mesa entera.
+ */
 function preguntarMenestra() {
+    const enMarcha = editandoTanda && editandoTanda.modo !== 'todo';
     abrirPregunta({
         para: 'borrador',
-        contadas: contadasDe(borrador.filter(menestraContada), editandoTanda ? editandoTanda.lenteja : 0),
-        lineas: borrador.filter(menestraPropia).map(it => ({
+        contadas: enMarcha && !cuentaDescuadrada() ? null
+                : contadasDe(contadosDeSiempre(), editandoTanda ? editandoTanda.lenteja : 0),
+        nuevas: contadasDe(contadosAparte(), 0),
+        lineas: borrador.filter(it => menestraPropia(it) && (!enMarcha || vaAparte(it) || faltaMenestra(it))).map(it => ({
             uid: it.uid,
             nombre: Servicio.nombreDeItem(it),
             detalle: detalleItem(it, false),
@@ -1688,8 +1863,13 @@ function preguntarMenestra() {
     });
 }
 
+/** Solo la cuenta de la mesa, desde su botón: se cambia sin mandar nada todavía. */
+function preguntarCuentaDeLaMesa() {
+    abrirPregunta({ para: 'cuenta', contadas: contadasDe(contadosDeSiempre(), editandoTanda.lenteja), lineas: [] });
+}
+
 /** Todo lo que se cuenta en la pregunta: los de la mesa primero, después cada fila. */
-const contadores = () => (pregunta.contadas ? [pregunta.contadas] : []).concat(pregunta.lineas);
+const contadores = () => [pregunta.contadas, pregunta.nuevas].filter(Boolean).concat(pregunta.lineas);
 
 /** El "− 1 +" de lenteja de los de la mesa o de una fila. */
 const contadorLenteja = (l, cual) => `
@@ -1710,20 +1890,22 @@ function pintarPregunta() {
     const total   = todos.reduce((n, l) => n + l.cantidad, 0);
     const lenteja = todos.reduce((n, l) => n + l.lenteja, 0);
     const todas   = lenteja === total;
-    const mesa    = pregunta.contadas;
+    const { contadas: mesa, nuevas } = pregunta;
+    const deLaMesa = (l, cual, que) => (l ? `
+            <div class="men-plato men-mesa">
+                <span class="men-nom">${l.cantidad} ${l.cantidad === 1 ? 'plato' : 'platos'} ${que}</span>
+                ${contadorLenteja(l, cual)}
+            </div>` : '');
 
     $('menestra-titulo').textContent = '¿Cuántos con menestra de lenteja?';
     $('menestra-cuerpo').innerHTML = `
         <p class="hoja-nota">${(pregunta.para === 'entrante' || pregunta.para === 'revision') && pregunta.mesa
-            ? `Pedido de la mesa ${pregunta.mesa}. ` : ''}Los demás van de frejol.</p>
+            ? `Pedido de ${esc(Store.laMesa(pregunta.mesa))}. ` : ''}Los demás van de frejol.</p>
         ${pregunta.delCliente != null ? `<p class="hoja-nota men-cliente"><i class="fas fa-mobile-screen"></i>
             El cliente marcó en su celular ${pregunta.delCliente === 1 ? '1 de lenteja' : pregunta.delCliente + ' de lenteja'}.
             Ya viene puesto: confírmalo.</p>` : ''}
-        ${mesa ? `
-            <div class="men-plato men-mesa">
-                <span class="men-nom">${mesa.cantidad} ${mesa.cantidad === 1 ? 'plato' : 'platos'} en la mesa</span>
-                ${contadorLenteja(mesa, 'mesa')}
-            </div>` : ''}
+        ${deLaMesa(mesa, 'mesa', nuevas ? 'que ya estaban' : 'en la mesa')}
+        ${deLaMesa(nuevas, 'nuevas', mesa ? 'de la tanda nueva' : 'en la mesa')}
         ${pregunta.lineas.map((l, i) => `
             <div class="men-plato">
                 <span class="men-nom">${l.cantidad} ${l.nombre}${l.detalle}</span>
@@ -1735,13 +1917,14 @@ function pintarPregunta() {
 
     $('menestra-ok').innerHTML = pregunta.para === 'entrante' ? '<i class="fas fa-check"></i> Confirmar y enviar'
                                : pregunta.para === 'revision' ? '<i class="fas fa-check"></i> Aceptar y enviar'
+                               : pregunta.para === 'cuenta' ? '<i class="fas fa-check"></i> Listo'
                                : editandoTanda ? '<i class="fas fa-check"></i> Guardar cambios'
                                : '<i class="fas fa-paper-plane"></i> Enviar';
 }
 
-/** `cual` es 'mesa' para los de la mesa, o el número de la fila. */
+/** `cual` es 'mesa' o 'nuevas' para los de la mesa, o el número de la fila. */
 function tocarLenteja(cual, cuanto) {
-    const l = pregunta && (cual === 'mesa' ? pregunta.contadas : pregunta.lineas[cual]);
+    const l = pregunta && (cual === 'mesa' ? pregunta.contadas : cual === 'nuevas' ? pregunta.nuevas : pregunta.lineas[cual]);
     if (!l) return;
     l.lenteja = Math.max(0, Math.min(l.cantidad, l.lenteja + cuanto));
     pintarPregunta();
@@ -1766,6 +1949,12 @@ function responderPregunta() {
     cerrarPregunta();
     if (p.para === 'entrante') return confirmarConMenestra(p);
     if (p.para === 'revision') return aceptarRevision(paraMandar(platosConLenteja(p.items, p.lineas)), cuentaDicha(p.contadas));
+    if (p.para === 'cuenta') {
+        if (editandoTanda && p.contadas) {
+            Object.assign(editandoTanda, { lenteja: p.contadas.lenteja, contados: p.contadas.cantidad, cambioCuenta: true });
+        }
+        return pintarBorrador();
+    }
     aplicarMenestra(p);
     return enviar();
 }
@@ -1785,14 +1974,10 @@ function aplicarMenestra(p) {
         if (lenteja >= it.cantidad) { it.menestra = 'lenteja'; quedan.push(it); return; }
         it.menestra = 'frejol';
         quedan.push(it);
-        if (lenteja > 0) {
-            it.cantidad -= lenteja;
-            quedan.push({ ...it, uid: Servicio.nuevoId(), cantidad: lenteja, menestra: 'lenteja',
-                          de: it.de || it.uid, sin: [...it.sin], elegidas: [...it.elegidas] });
-        }
+        if (lenteja > 0) quedan.push({ ...separarDe(it, lenteja), menestra: 'lenteja' });
     });
     borrador = quedan;
-    respondida = { mesa: cuentaDicha(p.contadas) };
+    respondida = { mesa: cuentaDicha(p.contadas), nuevas: cuentaDicha(p.nuevas) };
     pintarBorrador();
 }
 
@@ -1808,13 +1993,16 @@ function pintarPie() {
     const boton = $('btn-enviar');
     if (!campo || !boton) return;
 
+    // Mientras la nube contesta no se toca lo que se está guardando
+    $('vista-mesa').classList.toggle('guardando', guardando);
+
     const pideNombre = refActual && refActual.nuevoLlevar;
     campo.hidden = !pideNombre;
 
     if (!pideNombre) {
-        boton.disabled = false;
-        boton.innerHTML = editandoTanda
-            ? '<i class="fas fa-check"></i> Guardar cambios'
+        boton.disabled = guardando;
+        boton.innerHTML = guardando ? '<i class="fas fa-clock"></i> Guardando…'
+            : editandoTanda ? '<i class="fas fa-check"></i> Guardar cambios'
             : '<i class="fas fa-paper-plane"></i> Enviar';
         return;
     }
@@ -1868,7 +2056,8 @@ function detalleItem(it, faltaElegir) {
     if (it.sin.length)      partes.push(it.sin.map(g => 'sin ' + (GUARNICIONES[g] || g)).join(' · '));
     if (it.termino)         partes.push(it.termino);
     if (it.llevar)          partes.push('🥡 para llevar');
-    if (it.menestra)        partes.push('menestra de ' + Servicio.nombreMenestra(it.menestra));
+    const menestra = Servicio.menestraFija(it) || it.menestra;
+    if (menestra)           partes.push('menestra de ' + Servicio.nombreMenestra(menestra));
     if (it.nota)            partes.push(it.nota);
 
     return partes.length ? `<span class="bitem-det">${partes.join(' · ')}</span>` : '';
@@ -1888,12 +2077,10 @@ function abrirMod(uid) {
        se separa de los otros —justo debajo— y solo cambia él. Si se
        cierra sin cambiarle nada, vuelve con ellos (ver cerrarMod).
 
-       `de` es la fila de la que salió: corrigiendo una tanda, un plato
-       separado de lo que ya venía sigue siendo de esa tanda. */
-    if (it.cantidad > 1) {
-        const uno = { ...it, uid: Servicio.nuevoId(), cantidad: 1, de: it.de || it.uid,
-                      sin: [...it.sin], elegidas: [...it.elegidas] };
-        it.cantidad -= 1;
+       Una fila de antes de que cada plato tuviera la suya no se puede
+       partir con la tanda en marcha: esa se cambia entera. */
+    if (it.cantidad > 1 && !(it.fijo && !it.uids)) {
+        const uno = separarDe(it, 1);
         borrador.splice(borrador.indexOf(it) + 1, 0, uno);
         separado = { de: it.uid, uid: uno.uid };
         it = uno;
@@ -1913,13 +2100,28 @@ function abrirMod(uid) {
             ? 'El otro sigue' : `Los otros ${delGrupo.cantidad} siguen`} como estaba${delGrupo.cantidad === 1 ? '' : 'n'}.</p>`);
     }
 
+    /* EN LA PARRILLA, LA PROTEÍNA NO SE CAMBIA. Se dice qué es lo que no
+       se toca, y lo que no se toca no tiene botón: ni las carnes, ni el
+       término, ni si va para llevar, ni la nota para el que lo asa. */
+    const fijo = !!it.fijo;
+    if (fijo) {
+        const como = [it.elegidas.map(id => (Store.findPlato(id) || {}).nombre || id).join(' + '),
+                      it.termino, it.llevar ? 'para llevar' : '', it.nota].filter(Boolean).join(' · ');
+        bloques.push(`
+            <div class="mod-fijo">
+                <i class="fas fa-lock"></i>
+                <span><b>${Servicio.nombreDeItem(it)}${como ? ' · ' + como : ''}</b>
+                      ya está en la parrilla y no se cambia. Aquí van sus acompañantes.</span>
+            </div>`);
+    }
+
     // Las carnes de un mixto: hay que escogerlas sí o sí
-    if (plato && plato.elegir) {
+    if (plato && plato.elegir && !fijo) {
         bloques.push(`
             <div class="mod-bloque">
                 <h3>Carnes <em>(escoge ${plato.elegir.cuantas})</em></h3>
                 <div class="mod-chips">
-                    ${plato.elegir.entre.map(id => {
+                    ${Servicio.carnesDelMixto(plato, it.elegidas).map(id => {
                         const c = Store.findPlato(id);
                         const veces = it.elegidas.filter(e => e === id).length;
                         /* Una carne que se acabó no se puede escoger dentro
@@ -1964,7 +2166,7 @@ function abrirMod(uid) {
             </div>`);
     }
 
-    if (plato && plato.termino) {
+    if (plato && plato.termino && !fijo) {
         bloques.push(`
             <div class="mod-bloque">
                 <h3>Término</h3>
@@ -1976,6 +2178,7 @@ function abrirMod(uid) {
     }
 
     bloques.push(`
+        ${fijo ? '' : `
         <div class="mod-bloque">
             <div class="mod-chips">
                 <button class="chip grande ${it.llevar ? 'on' : ''}" data-llevar="1">
@@ -1983,17 +2186,24 @@ function abrirMod(uid) {
                 </button>
             </div>
             <p class="mod-nota">El asador lo deja para el final, para que salga caliente.</p>
-        </div>
+        </div>`}
         ${menestraPropia(it) ? `
         <div class="mod-bloque">
             <h3>Menestra</h3>
             <div class="mod-chips">${fichasMenestra(it.menestra)}</div>
         </div>` : ''}
+        ${fijo && Servicio.menestraContada(it) && Servicio.clasesMenestra().length ? `
+        <div class="mod-bloque">
+            <h3>Menestra</h3>
+            <p class="mod-nota">Los platos de la mesa la llevan contada: se cambia en
+               <b>Menestra de la mesa</b>, debajo de los platos.</p>
+        </div>` : ''}
+        ${fijo ? '' : `
         <label class="campo-srv">
             <span>Nota para la cocina</span>
             <input type="text" id="mod-nota" value="${(it.nota || '').replace(/"/g, '&quot;')}"
                    placeholder="Ej: bien jugosa" autocomplete="off">
-        </label>`);
+        </label>`}`);
 
     $('hoja-cuerpo').innerHTML = bloques.join('');
     $('hoja-mod').classList.add('open');
@@ -2003,7 +2213,7 @@ function cerrarMod() {
     const it = borrador.find(i => i.uid === editando);
     if (it) {
         const campo = $('mod-nota');
-        if (campo) it.nota = campo.value.trim();
+        if (campo && !it.fijo) it.nota = campo.value.trim();
     }
 
     // El plato separado al que no se le cambió nada vuelve con los suyos
@@ -2011,6 +2221,8 @@ function cerrarMod() {
         const de  = borrador.find(i => i.uid === separado.de);
         const uno = borrador.find(i => i.uid === separado.uid);
         if (de && uno && mismoPlato(de, uno)) {
+            // Con los que ya estaban primero: son los que tienen sitio en la tanda
+            if (de.uids && uno.uids) de.uids = de.uids.concat(uno.uids);
             de.cantidad += uno.cantidad;
             borrador = borrador.filter(i => i !== uno);
         }
@@ -2074,55 +2286,180 @@ function agregarBebidaNueva() {
 /* ---------- Corregir una tanda ya enviada ---------- */
 
 /**
- * Reabre una tanda para arreglarla.
+ * Reabre una tanda para arreglarla, hasta donde se pueda en ese momento
+ * (ver Servicio.permisoDeEdicion): entera, solo los acompañantes, o solo
+ * lo que no se cocina.
  *
- * Dentro del minuto de gracia se puede tocar todo. Después, lo que ya
- * está cocinándose entra al borrador marcado como bloqueado: se ve,
- * suma en el total, pero no se puede cambiar. Así el mesero mira la
- * tanda completa mientras le agrega la cola, en vez de trabajar a
- * ciegas sobre un pedido que no ve.
+ * Lo que no se puede tocar entra al borrador igual: se ve y suma en el
+ * total, con candado. Así el mesero mira la tanda completa mientras le
+ * agrega la cola, en vez de trabajar a ciegas sobre un pedido que no ve.
+ *
+ * @param aviso  por qué se volvió a abrir, si no fue el mesero quien la abrió
  */
-function abrirEdicion(id) {
+function abrirEdicion(id, aviso) {
     const c = Servicio.getComandas()[id];
-    if (!c) return;
+    if (!c || guardando) return;
 
-    const modo = Servicio.edicionDe(c);
-    if (modo === 'no') { toast('Esta tanda ya no se puede tocar'); return; }
+    const permiso = Servicio.permisoDeEdicion(c);
+    if (permiso.modo === 'no') { toast('Esta tanda ya no se puede tocar'); return; }
 
     /* Se apunta qué había ya en la tanda. Lo que se agregue encima se
        reconoce por no estar en esta lista, y si hay que cocinarlo sale
        como tanda nueva en vez de colarse en el ticket que la cocina
        tiene en la mano. */
     editandoTanda = {
-        id, modo,
+        id, modo: permiso.modo, permiso,
+        aviso: aviso || '',
         codigo: c.codigo || Servicio.codigoDe(c),
         sesion: c.sesion,
         mesa: c.mesa,
         entregado: c.estado === 'entregado',
         previos: c.items.map(it => it.uid),
-        /* Los de la mesa que ya eran de lenteja, para que la pregunta
-           salga con ellos. Solo en el minuto: pasado, lo de la mesa que
-           ya venía está en marcha y lo que se pregunta es lo nuevo. */
-        lenteja: modo === 'todo' ? lentejaGuardada(c) : 0
+        // La última corrección que tenía: si aparece otra, la hizo otro celular
+        corregida: c.edicion || '',
+        /* La menestra de la mesa: cuántos son de lenteja y cuántos platos
+           van en la cuenta (null si nunca se dijo). La pregunta sale con
+           ellos puestos. */
+        lenteja: lentejaGuardada(c),
+        contados: contadosGuardados(c)
     };
-    borrador = c.items
-        .filter(it => !it.automatico)          // la tarrina se recalcula sola
-        .map(it => ({
-            ...it,
-            sin: it.sin || [], cambio: it.cambio || '', elegidas: it.elegidas || [],
-            bloqueado: modo === 'agregados' && !Servicio.editableSiempre(it.platoId)
-        }));
-    // Lo de la mesa va en la cuenta: lo que alguno decía por su lado ya está en ella
-    borrador.forEach(it => { if (menestraContada(it)) it.menestra = ''; });
+    borrador = filasParaCorregir(c.items, permiso.modo);
 
     pintarBorrador();
     window.scrollTo(0, 0);
 }
 
+/**
+ * Las filas de una tanda para el borrador: los platos iguales, juntos, y
+ * cada fila con su candado según lo que se pueda tocar ahora.
+ *
+ *   fijo       sigue en la parrilla: se abre, pero solo para los acompañantes
+ *   bloqueado  ya salió, o no tiene acompañantes que cambiarle
+ */
+function filasParaCorregir(items, modo) {
+    return Servicio.agrupar(items.filter(it => !it.automatico))      // la tarrina se recalcula sola
+        .map(it => {
+            const libre  = Servicio.editableSiempre(it.platoId);
+            const seAbre = modo === 'acompanantes' && Servicio.guarnicionDe(it.platoId).length > 0;
+            const fila = {
+                ...it,
+                sin: it.sin || [], cambio: it.cambio || '', elegidas: it.elegidas || [],
+                fijo: !libre && seAbre,
+                bloqueado: !libre && !seAbre && modo !== 'todo'
+            };
+            // Lo de la mesa va en la cuenta: lo que alguno decía por su lado ya está en ella
+            if (menestraContada(fila) && llevaCuenta()) fila.menestra = '';
+            return fila;
+        });
+}
+
+/* Una tanda de antes de la cuenta de la mesa, en la que cada plato decía
+   la suya, se queda como está mientras nadie la cambie. */
+const llevaCuenta = () => !editandoTanda || editandoTanda.modo === 'todo' || editandoTanda.contados !== null;
+
 function cancelarEdicion() {
+    if (guardando) return;
     editandoTanda = null;
     borrador = [];
     pintarMesa();
+}
+
+/**
+ * LO QUE SE PUEDE TOCAR CAMBIA MIENTRAS SE CORRIGE: se acaban los
+ * minutos, sale una tanda y esta sube al cuarto puesto, el asador toca
+ * "Ya lo saqué", otro celular cobra la mesa. Se vuelve a mirar con cada
+ * cosa que llega de la nube —y cada segundo mientras corre la cuenta—,
+ * para que la pantalla no deje escribir un cambio que ya no va a entrar.
+ */
+function vigilarEdicion() {
+    if (!editandoTanda || guardando || $('vista-mesa').hidden) return;
+
+    const c = Servicio.getComandas()[editandoTanda.id];
+    const permiso = Servicio.permisoDeEdicion(c);
+
+    /* Mientras se corregía, otro celular pudo cobrar esta cuenta o anular
+       la tanda. Guardar encima sería meterle platos a algo que ya está
+       cerrado: no se cobrarían nunca. */
+    if (permiso.modo === 'no') {
+        cerrarHojasDeCorregir();
+        cancelarEdicion();
+        toast('Esa tanda ya no se puede tocar: la cuenta se cerró o la anularon.');
+        return;
+    }
+
+    /* O corregirla él primero. Lo escrito aquí es sobre la tanda de
+       antes: guardarlo devolvería el plato que el otro acaba de quitar. */
+    if ((c.edicion || '') !== editandoTanda.corregida) {
+        cerrarHojasDeCorregir();
+        abrirEdicion(editandoTanda.id, 'Esta tanda se acaba de corregir. Así quedó: ' +
+                                       'si todavía falta tu cambio, vuelve a hacerlo.');
+        return;
+    }
+
+    editandoTanda.permiso = permiso;
+    editandoTanda.entregado = c.estado === 'entregado';
+    if (permiso.modo !== editandoTanda.modo) {
+        cerrarHojasDeCorregir();
+        acomodarBorrador(c, permiso);
+        return;
+    }
+    const cartel = $('permiso-edicion');
+    if (cartel) cartel.innerHTML = textoPermiso(permiso);
+}
+
+/** Lo que esté abierto encima del borrador se cierra: va a cambiar por debajo. */
+function cerrarHojasDeCorregir() {
+    if (editando) cerrarMod();
+    if (pregunta && (pregunta.para === 'borrador' || pregunta.para === 'cuenta')) cerrarPregunta();
+}
+
+/**
+ * El borrador, acomodado a lo que se puede ahora.
+ *
+ * Lo que ya no se puede cambiar vuelve a como está en la tanda, y SE
+ * DICE: lo que el mesero escribió no puede desaparecer callado, ni
+ * quedarse en la pantalla como si fuera a entrar. Los acompañantes y las
+ * bebidas que haya cambiado siguen ahí.
+ */
+function acomodarBorrador(c, permiso) {
+    const { modo } = permiso;
+    const libre  = it => Servicio.editableSiempre(it.platoId);
+    const escrito = Servicio.normalizarItems(borrador, c.items);     // plato por plato
+    const mio     = it => escrito.find(x => x.uid === it.uid);
+
+    const platos   = c.items.filter(it => !it.automatico && !libre(it));
+    const quitados = platos.filter(it => !mio(it));
+    const nuevos   = escrito.filter(x => !libre(x) && !platos.some(it => it.uid === x.uid));
+
+    const quedan = modo === 'todo' ? platos.map(mio).filter(Boolean) : platos.map(it => {
+        const b = modo === 'acompanantes' && mio(it);
+        if (!b) return it;
+        const fila = { ...it, sin: b.sin, cambio: b.cambio };
+        if (!Servicio.menestraContada(fila) && b.llevar === !!it.llevar) fila.menestra = b.menestra;
+        return fila;
+    });
+
+    const frases = [];
+    if (modo !== 'todo') {
+        frases.push(Servicio.porQueYaNo(permiso));
+        if (platos.some((it, i) => !mio(it) || !mismoPlato(mio(it), quedan[i]))) {
+            frases.push('Los platos vuelven a como estaban.');
+        }
+        /* El pollo que se puso al quitar la chuleta no se manda aparte: la
+           mesa recibiría los dos. Si no se quitó nada, lo agregado es de
+           más y sigue en pie: sale como tanda nueva. */
+        if (quitados.length && nuevos.length) {
+            frases.push(`Se quitó ${Servicio.agrupar(nuevos).map(lineaCorta).join(' y ')}: si la mesa lo ` +
+                        'quiere además, agrégalo y sale como tanda nueva.');
+        }
+    }
+
+    Object.assign(editandoTanda, { modo, permiso, aviso: frases.join(' ') });
+    borrador = filasParaCorregir(quedan.concat(escrito.filter(libre)), modo)
+        .concat(quitados.length && modo !== 'todo' ? [] : Servicio.agrupar(nuevos));
+
+    pintarBorrador();
+    toast(modo === 'todo' ? 'Ahora esta tanda se puede cambiar entera.' : frases[0]);
 }
 
 /**
@@ -2140,66 +2477,96 @@ function cancelarEdicion() {
  */
 const saleAparte = platoId =>
     !!editandoTanda &&
-    editandoTanda.modo === 'agregados' &&
+    editandoTanda.modo !== 'todo' &&
     Servicio.estacionDe(platoId) !== 'barra';
 
 /** ¿Esta línea ya venía en la tanda, o se agregó en esta corrección? */
 const yaVenia = it => !!editandoTanda &&
-    (editandoTanda.previos.includes(it.uid) || editandoTanda.previos.includes(it.de));
+    [it.uid, it.de].concat(it.uids || []).some(uid => editandoTanda.previos.includes(uid));
 
 const vaAparte = it => saleAparte(it.platoId) && !yaVenia(it);
 
 /**
  * Guarda lo que se corrigió. Puede salir en dos partes: la corrección
  * encima de la tanda de siempre, y lo agregado como tanda nueva.
+ *
+ * Un cambio de platos ESPERA A LA NUBE, que vuelve a mirar los minutos y
+ * el puesto en la cola en el instante de guardar. Si dice que no, o no
+ * hay conexión, se lee por qué y lo escrito sigue en la pantalla: nunca
+ * se da por hecho un cambio que el asador no va a ver.
  */
-function guardarEdicion(laDeLaMesa) {
-    /* Mientras se corregía, otro celular pudo cobrar esta cuenta o anular
-       la tanda. Guardar encima sería meterle platos a algo que ya está
-       cerrado: no se cobrarían nunca. Se vuelve a mirar antes de escribir. */
-    const ahora = Servicio.getComandas()[editandoTanda.id];
-    if (!ahora || Servicio.edicionDe(ahora) === 'no') {
-        cancelarEdicion();
-        toast('Esa tanda ya no se puede tocar: la cuenta se cerró o la anularon.');
-        return;
-    }
+async function guardarEdicion(dicha) {
+    // Si lo que se puede cambió en este mismo segundo, que lo vea antes de guardar
+    const { id, modo } = editandoTanda;
+    vigilarEdicion();
+    if (!editandoTanda || editandoTanda.modo !== modo) return;
 
+    const { mesa, sesion } = editandoTanda;
     const aparte = borrador.filter(vaAparte);
     const encima = borrador.filter(it => !aparte.includes(it));
 
-    const dicho = [];
+    guardando = true;
+    pintarPie();
 
-    /* Lo que sale como tanda nueva se manda PRIMERO. Si la corrección
-       quita justo lo que faltaba por pagar, la cuenta queda en cero y se
-       cierra; lo nuevo tiene que estar ya dentro para que eso no pase
-       con platos todavía por cobrar. */
-    const nueva = aparte.length ? Servicio.enviarComanda({
-        mesa: editandoTanda.mesa || 0,
-        sesion: editandoTanda.sesion,
-        items: sinLaDeLaMesa(aparte),
-        origen: 'mesero',
-        menestra: aparte.some(menestraContada) ? laDeLaMesa : null
-    }) : null;
-
-    if (encima.length) {
-        // Si no cambió nada, editarComanda no manda nada y no hay qué anunciar
-        const antes = (Servicio.getComandas()[editandoTanda.id] || {}).editado;
-        /* La cuenta de la mesa es de la tanda donde quedan sus platos. En
-           el minuto todo se queda en la de siempre. Pasado, lo de la mesa
-           que ya venía está en marcha y su cuenta no se toca (undefined),
-           y lo nuevo sale aparte con la suya. */
-        const cuenta = encima.some(menestraContada) ? laDeLaMesa
-                     : editandoTanda.modo === 'todo' ? null : undefined;
-        const c = Servicio.editarComanda(editandoTanda.id, sinLaDeLaMesa(encima), undefined, cuenta);
-        if (c && c.editado !== antes) dicho.push((c.codigo || '') + ' corregido');
+    /* La corrección va PRIMERO, porque puede que no entre. Si quita justo
+       lo que faltaba por pagar no cierra la cuenta todavía: se le dice
+       que detrás viene más. */
+    let r = { ok: true, cambio: false };
+    try {
+        if (encima.length) {
+            r = await Servicio.corregirComanda(id, sinLaDeLaMesa(encima), undefined,
+                                               cuentaAlCorregir(encima, dicha), aparte.length > 0);
+        }
+    } catch (e) {
+        r = { ok: false, motivo: 'No se pudo guardar. Vuelve a intentarlo.' };
+    } finally {
+        guardando = false;
+        pintarPie();
     }
 
-    if (nueva) dicho.push((nueva.codigo || '') + ' a la cola');
+    if (!r.ok) {
+        const antes = editandoTanda;
+        const aviso = antes.aviso;
+        vigilarEdicion();                       // ¿se movió la cola mientras se guardaba?
+        if (editandoTanda) {
+            // Si algo se movió, ya dice qué; si no, por qué no se guardó
+            if (editandoTanda === antes && antes.aviso === aviso) { antes.aviso = r.motivo; pintarBorrador(); }
+            const cartel = document.querySelector('.editando-cambio');
+            if (cartel && cartel.scrollIntoView) cartel.scrollIntoView({ block: 'center' });
+        }
+        toast(r.motivo);
+        return;
+    }
+
+    const nueva = aparte.length ? Servicio.enviarComanda({
+        mesa: mesa || 0,
+        sesion,
+        items: sinLaDeLaMesa(aparte),
+        origen: 'mesero',
+        menestra: dicha ? dicha.nuevas : null
+    }) : null;
+
+    // Si no cambió nada no se mandó nada, y no hay qué anunciar
+    const dicho = [];
+    if (r.cambio) dicho.push(((r.comanda || {}).codigo || '') + ' corregido');
+    if (nueva)    dicho.push((nueva.codigo || '') + ' a la cola');
 
     editandoTanda = null;
     borrador = [];
     pintarMesa();
     toast(dicho.length ? dicho.join(' · ') : 'Sin cambios');
+}
+
+/**
+ * La cuenta de la menestra de la mesa que va con la corrección. undefined
+ * es "la que ya tenía"; null, "ya no lleva".
+ */
+function cuentaAlCorregir(encima, dicha) {
+    const { modo, lenteja, contados, cambioCuenta } = editandoTanda;
+    if (modo === 'agregados') return undefined;               // los platos ya salieron
+    if (!encima.some(menestraContada)) return null;
+    if (dicha && dicha.mesa) return dicha.mesa;
+    return cambioCuenta ? { lenteja, frejol: contados - lenteja } : undefined;
 }
 
 /* ---------- Enviar ---------- */
@@ -2256,8 +2623,8 @@ async function enviar() {
        todo y se espera la respuesta, y mientras se espera el borrador
        sigue lleno. El botón se apaga, pero a enviar también se llega con
        el Enter del nombre: un segundo envío en ese hueco mandaba el
-       mismo pedido dos veces. */
-    if (enviando) return;
+       mismo pedido dos veces. Al corregir se espera igual. */
+    if (enviando || guardando) return;
 
     // Lo contestado vale para este envío y para ninguno más
     const dicha = respondida;
@@ -2268,7 +2635,7 @@ async function enviar() {
     // sabría qué poner en la parrilla.
     const incompleto = borrador.find(it => {
         const p = Store.findPlato(it.platoId);
-        return p && p.elegir && it.elegidas.length !== p.elegir.cuantas;
+        return p && p.elegir && !it.fijo && !it.bloqueado && it.elegidas.length !== p.elegir.cuantas;
     });
     if (incompleto) { toast('Falta escoger las carnes del ' + incompleto.nombre); abrirMod(incompleto.uid); return; }
 
@@ -2277,14 +2644,13 @@ async function enviar() {
        todavía no la dijo, no sale nada sin pasar por "¿cuántos con
        menestra de lenteja?". La cuenta de la mesa no queda en ningún
        plato, así que se pregunta cada vez, también al corregir una
-       tanda: sale con lo que ya tenía. */
-    if (!dicha && (borrador.some(menestraContada) || borrador.some(faltaMenestra))) {
+       tanda entera: sale con lo que ya tenía. */
+    if (!dicha && hayQuePreguntar()) {
         preguntarMenestra();
         return;
     }
+    if (editandoTanda) return guardarEdicion(dicha);
     const laDeLaMesa = dicha ? dicha.mesa : null;
-
-    if (editandoTanda) { guardarEdicion(laDeLaMesa); return; }
 
     if (refActual.nuevoLlevar && !nombreLlevar.trim()) {
         toast('Escribe a nombre de quién va el pedido');
@@ -2495,18 +2861,17 @@ function fiar() {
    ocupada y que rebote no le sirve a nadie.
    ============================================================ */
 
-function abrirMover(desde) {
-    const total = Number(CFG.mesas) || 11;
-    const libres = [];
-    for (let n = 1; n <= total; n++) {
-        if (n !== desde && !Servicio.sesionDeMesa(n)) libres.push(n);
-    }
+const botonDeMesa = (m, dato) =>
+    `<button class="mover-mesa ${m.conNombre ? 'nombre' : ''}" ${dato}="${m.n}">${esc(m.nombre)}</button>`;
 
-    $('mover-titulo').textContent = 'Mover la mesa ' + desde;
+function abrirMover(desde) {
+    const libres = Servicio.mesasLibres().filter(m => m.n !== desde);
+
+    $('mover-titulo').textContent = 'Mover ' + Store.laMesa(desde);
     $('mover-cuerpo').innerHTML = libres.length
         ? `<p class="mod-nota">Se lleva todo: las tandas, la cuenta y lo que falta cobrar.</p>
            <div class="mover-grid">
-               ${libres.map(n => `<button class="mover-mesa" data-destino="${n}">${n}</button>`).join('')}
+               ${libres.map(m => botonDeMesa(m, 'data-destino')).join('')}
            </div>`
         : `<p class="mod-nota">No hay ninguna mesa libre ahora mismo.</p>`;
 
@@ -2523,7 +2888,7 @@ function moverA(destino) {
     if (!r.ok) { alert(r.motivo); return; }
 
     abrirCuenta({ mesa: destino });
-    toast(`Mesa ${desde} → mesa ${destino}`);
+    toast(`${Store.nombreMesa(desde)} → ${Store.nombreMesa(destino)}`);
 }
 
 /* ------------------------------------------------------------
@@ -2578,15 +2943,13 @@ function abrirTipo() {
         return;
     }
 
-    const total = Number(CFG.mesas) || 11;
-    const libres = [];
-    for (let n = 1; n <= total; n++) if (!Servicio.sesionDeMesa(n)) libres.push(n);
+    const libres = Servicio.mesasLibres();
 
     $('mover-cuerpo').innerHTML = libres.length
         ? `<p class="mod-nota">Se sienta en la mesa que escojas y deja de ser para llevar.</p>
            ${aviso}
            <div class="mover-grid">
-               ${libres.map(n => `<button class="mover-mesa" data-tipo-mesa="${n}">${n}</button>`).join('')}
+               ${libres.map(m => botonDeMesa(m, 'data-tipo-mesa')).join('')}
            </div>`
         : `<p class="mod-nota">No hay ninguna mesa libre ahora mismo.</p>`;
 
@@ -2631,6 +2994,7 @@ function redibujar() {
     if (typeof Llamada !== 'undefined') Llamada.revisar('mesero');
     // Y lo que piden las mesas desde su celular, por el mismo motivo
     avisarDesdeLasMesas();
+    vigilarEdicion();
 
     if (!$('vista-mesas').hidden) { pintarDesdeLasMesas(); pintarEntrantes(); pintarDomicilios(); pintarMesas(); }
     if (!$('vista-mesa').hidden)  pintarTandasPrevias();
@@ -2770,8 +3134,9 @@ function conectarEventos() {
         const lent = t.closest('[data-lenteja]');
         if (lent) {
             const [cual, cuanto] = lent.dataset.lenteja.split(':');
-            return tocarLenteja(cual === 'mesa' ? cual : Number(cual), Number(cuanto));
+            return tocarLenteja(cual === 'mesa' || cual === 'nuevas' ? cual : Number(cual), Number(cuanto));
         }
+        if (t.closest('[data-menestra-mesa]')) return preguntarCuentaDeLaMesa();
         const todas = t.closest('[data-lenteja-todas]');
         if (todas) return todasDeLenteja(todas.dataset.lentejaTodas === '1');
 
@@ -2929,8 +3294,9 @@ function conectarEventos() {
 
 function cambiarCantidad(uid, delta) {
     const it = borrador.find(i => i.uid === uid);
-    if (!it || it.bloqueado || it.automatico) return;
+    if (!it || it.bloqueado || it.fijo || it.automatico || guardando) return;
     it.cantidad += delta;
+    if (it.uids) it.uids = it.uids.slice(0, it.cantidad);
     if (it.cantidad <= 0) borrador = borrador.filter(i => i.uid !== uid);
     pintarBorrador();
 }
@@ -2945,6 +3311,7 @@ function iniciar() {
     guardarSitioAlPie();
     pintarRed();
     setInterval(pintarRed, 4000);
+    setInterval(contarHaciaAtras, 1000);
 
     if (Sync.activo && Sync.haySesion()) abrirApp();
     else if (!Sync.activo) {
@@ -2952,9 +3319,10 @@ function iniciar() {
         $('lock-entrar').disabled = true;
     }
 
-    /* Los agotados y el stock que pone el gerente valen aquí también.
-       Se PREGUNTAN cada seis segundos en vez de escucharlos en vivo, y
-       de un solo tirón: la rama 'menu' trae los dos dentro.
+    /* Los agotados, el stock, las mesas y los platos nuevos que pone el
+       gerente valen aquí también. Se PREGUNTAN cada seis segundos en vez
+       de escucharlos en vivo, y de un solo tirón: la rama 'menu' los trae
+       todos dentro.
 
        El motivo es contar conexiones. El navegador permite unas seis por
        sitio; esta pantalla tenía tres abiertas y con la de las llamadas
@@ -2974,9 +3342,14 @@ function iniciar() {
                plato agotado hasta que alguien recargue. */
             if (m === undefined) return;
 
-            Store.aplicarOverridesRemotos(m && m.overrides);
-            Store.aplicarStockRemoto(m && m.stock);
-            if (!$('vista-mesa').hidden) { pintarRapidos(); pintarTodoElMenu(); }
+            const cambio = Store.aplicarMenuRemoto(m, '/', false);
+            if (!$('vista-mesa').hidden) {
+                pintarRapidos();
+                pintarTodoElMenu();
+                if (cambio && refActual.mesa) $('titulo').textContent = Servicio.nombreDeCuenta(refActual);
+            }
+            else if (cambio) redibujar();        // una mesa nueva, o una que cambió de nombre
+            if (cambio && revisando && document.querySelector('.rev-mesas')) pintarRevision();
         };
         mirarElMenu();
         setInterval(mirarElMenu, 6000);

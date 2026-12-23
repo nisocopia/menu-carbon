@@ -196,7 +196,7 @@ const PESTANAS = {
        en servicio.js y la rama `gastos` de firebase-rules.json. Las
        tres van juntas: las dos primeras ordenan la pantalla, la tercera
        es la única que decide de verdad. */
-    gerente:  ['hoy', 'menu', 'numeros', 'platos', 'gastos', 'domicilio', 'local'],
+    gerente:  ['hoy', 'menu', 'carta', 'numeros', 'platos', 'gastos', 'domicilio', 'local'],
     parrilla: ['menu', 'platos', 'gastos']
 };
 
@@ -347,6 +347,7 @@ function escucharNube() {
             renderResumenDia();
             renderPedidos();
             renderNumeros();
+            renderCarta();          // qué mesas tienen cuenta abierta
         }, 'panel');
     }
 
@@ -369,50 +370,18 @@ function escucharNube() {
        Y lo que hay hoy también viaja: si el gerente lo pone desde el
        celular, el panel de la caja se entera sin recargar.
 
-       LAS DOS POR UNA SOLA CONEXIÓN. La rama 'menu' trae dentro los
-       agotados y el stock, igual que la lee la comanda. Eran dos
+       TODO POR UNA SOLA CONEXIÓN. La rama 'menu' trae dentro los
+       agotados, el stock, las mesas y los platos nuevos, igual que la lee
+       la comanda (ver Store.aplicarMenuRemoto). Eran dos
        conexiones abiertas toda la noche, y con el tope de seis del
        navegador eso dejaba sin hueco a lo que hay que ENVIAR: el número
        del pollo o el vaciado del servicio esperaban turno hasta que se
        les acababa el plazo, y había que escribirlo dos o tres veces. */
     Nube.escuchar('menu', (datos, ruta, esRetoque) => {
-        aplicarMenuRemoto(datos, ruta, esRetoque);
+        Store.aplicarMenuRemoto(datos, ruta, esRetoque);
         renderStock();
         renderEditorMenu();
-    });
-}
-
-/**
- * Reparte lo que avisa la rama 'menu' entre los agotados y el stock.
- *
- * LA RUTA HAY QUE PASARLA. Firebase avisa del hijo que cambió, no de la
- * rama entera, y tomar un hijo por la rama entera borra todo lo demás.
- * Aquí era donde más se notaba: el gerente escribía "quedan 3 pollos",
- * la nube le devolvía el eco de ESE hijo, y como se guardaba como si
- * fuera la nevera entera, los números desaparecían todos de golpe.
- *
- *   ruta "/"               todo el menú: { overrides, stock }
- *   ruta "/stock/pollo"    solo el pollo
- *   retoque en "/stock"    varios campos sueltos de esa rama
- *
- * Un retoque es lo mismo que varios avisos completos, uno por campo, y
- * así se trata: cada campo con su ruta entera.
- */
-function aplicarMenuRemoto(datos, ruta, esRetoque) {
-    const base = String(ruta || '/').split('/').filter(Boolean);
-    const avisos = esRetoque
-        ? Object.keys(datos || {}).map(k => [base.concat(k.split('/').filter(Boolean)), datos[k]])
-        : [[base, datos]];
-
-    avisos.forEach(([partes, dato]) => {
-        if (!partes.length) {
-            Store.aplicarOverridesRemotos(dato && dato.overrides, '/', false);
-            Store.aplicarStockRemoto(dato && dato.stock, '/', false);
-            return;
-        }
-        const resto = '/' + partes.slice(1).join('/');
-        if (partes[0] === 'overrides') Store.aplicarOverridesRemotos(dato, resto, false);
-        if (partes[0] === 'stock')     Store.aplicarStockRemoto(dato, resto, false);
+        renderCarta();
     });
 }
 
@@ -795,7 +764,7 @@ function renderFiados() {
                 </div>
                 <div class="fiado-que">${platos || 'sin detalle'}</div>
                 <div class="fiado-pie">
-                    <span>${cuando}${f.mesa ? ' · mesa ' + f.mesa : ''}${f.autorizo ? ' · lo fió ' + f.autorizo : ''}</span>
+                    <span>${cuando}${f.mesa ? ' · ' + Store.nombreMesa(f.mesa) : ''}${f.autorizo ? ' · lo fió ' + f.autorizo : ''}</span>
                     <button class="fiado-pago" data-pago="${f.id}">Ya pagó</button>
                 </div>
             </div>`;
@@ -1307,7 +1276,7 @@ function filasDeGastos(dia) {
             ${mio
                 ? /* Una equis de texto y no un icono: el paquete de
                      iconos de este sitio va recortado a los que se
-                     usan, y fa-xmark no está dentro. Con el icono
+                     usan, y fa-xmark no estaba dentro. Con el icono
                      suelto el botón se dibujaba en blanco y no había
                      forma de saber dónde tocar para borrar. */
                   `<button class="gasto-borrar" title="Borrar"
@@ -1589,167 +1558,318 @@ function platosDelProducto(producto) {
         .map(p => p.nombre);
 }
 
+/* ------------------------------------------------------------
+   LAS CASILLAS DE ESTA PESTAÑA: UN NÚMERO, UN PRECIO, UN NOMBRE
+
+   "Pongo el stock y no se guarda, hay que ponerlo varias veces."
+
+   La causa estaba aquí. Cada número guardado volvía a dibujar la lista
+   ENTERA. Al pasar del pollo a la carne, el navegador avisa que el pollo
+   cambió justo ANTES de entrar en la carne: la lista se rehacía en ese
+   instante, la casilla que el dedo acababa de tocar dejaba de existir, y
+   lo que se tecleaba después no caía en ninguna parte. De cuatro números
+   puestos seguidos se guardaban dos.
+
+   Por eso ahora la lista se dibuja UNA vez y después solo se le cambia
+   lo que cambió. Y las casillas se portan todas igual:
+
+     · Se guarda con Enter, con el botón Guardar o al salir de la casilla.
+     · Al lado dice cómo va: sin guardar, guardando, guardado, o por qué no.
+     · Lo que no se entiende ("5e", un precio en cero) se dice y se queda
+       escrito para corregirlo. Antes un número mal tecleado borraba el
+       que había, sin un solo mensaje.
+   ------------------------------------------------------------ */
+
+const escrito = {};               // ruta -> { texto, error }: lo tecleado que aún no se guardó
+let cambiandoDeCasilla = false;   // se está saliendo de una, justo antes de entrar en otra
+
+const rutaDe = campo => campo.dataset.stock
+    ? 'menu/stock/' + campo.dataset.stock
+    : `menu/overrides/${campo.dataset.id}/${campo.dataset.campo}`;
+
 /**
  * ¿Hay alguien escribiendo dentro de esta caja?
  *
  * Rehacer una caja entera mientras tiene el teclado puesto le borra a
- * quien escribe lo que lleva tecleado y le cierra el teclado. En "Lo que
- * hay hoy" pasaba en cada número: se ponía el pollo, se pasaba a la
- * carne, y el eco del pollo llegaba de la nube y rehacía la caja con la
- * carne a medio escribir. La carne "no se guardaba", y no se guardaba
- * porque nunca llegó a escribirse.
+ * quien escribe lo que lleva tecleado y le cierra el teclado. Solo hace
+ * falta rehacerla cuando aparece o desaparece una fila, y entonces se
+ * espera a que suelte.
  */
 function escribiendoEn(caja) {
     const foco = document.activeElement;
-    return !!(caja && foco && foco.tagName === 'INPUT' && caja.contains(foco));
+    return cambiandoDeCasilla ||
+        !!(caja && foco && foco.tagName === 'INPUT' && caja.contains(foco));
 }
 
-/** Lo que no se pintó por estar escribiendo, se pinta al soltar la caja. */
-function pintarAlSoltar(caja, pintar) {
-    if (!caja) return;
-    caja.addEventListener('focusout', () => {
+/** Un precio de verdad: mayor que cero, y con coma o con punto. */
+function leerPrecio(texto) {
+    const t = String(texto).trim().replace(/^\$\s*/, '').replace(',', '.');
+    const n = /^\d{1,3}(\.\d{1,2})?$/.test(t) ? Number(t) : 0;
+    return n > 0 ? { valor: n } : { error: 'Escribe un precio mayor que 0, como 3.50.' };
+}
+
+function leerNombre(texto) {
+    const t = String(texto).trim().replace(/\s+/g, ' ');
+    if (!t) return { error: 'Falta el nombre.' };
+    if (/[<>]/.test(t)) return { error: 'El nombre no puede llevar < ni >.' };
+    return { valor: t };
+}
+
+/** Cuántos hay. Vacío es "sin límite"; lo que no es un número entero, no se guarda. */
+function leerCantidad(texto) {
+    const t = String(texto).trim();
+    if (!t) return { valor: null };
+    return /^\d{1,4}$/.test(t) ? { valor: Number(t) }
+         : { error: 'Escribe solo un número entero, sin letras ni decimales.' };
+}
+
+const leerCasilla = campo => campo.dataset.stock ? leerCantidad(campo.value)
+    : campo.dataset.campo === 'precio' ? leerPrecio(campo.value)
+    : leerNombre(campo.value);
+
+/** El número se puso otro día y ya no vale: hay que volver a guardarlo. */
+const numeroVencido = producto =>
+    !!Store.getStock()[producto] && Servicio.quedanDe(producto) === null;
+
+/** ¿Tiene algo que guardar? Es lo que enciende el botón. */
+function hayQueGuardar(campo) {
+    const va = Store.comoVa(rutaDe(campo));
+    return !!escrito[rutaDe(campo)] || !!(va && va.estado === 'reintentando') ||
+           !!(campo.dataset.stock && numeroVencido(campo.dataset.stock));
+}
+
+function guardarCasilla(campo) {
+    if (!hayQueGuardar(campo)) return;
+
+    const ruta = rutaDe(campo);
+    const va = Store.comoVa(ruta);
+    if (!escrito[ruta] && va && va.estado === 'reintentando') { Store.reintentarGuardar(); return; }
+
+    const leido = leerCasilla(campo);
+    if (leido.error) {
+        escrito[ruta] = { texto: campo.value, error: leido.error };
+        return;
+    }
+
+    delete escrito[ruta];
+    if (campo.dataset.stock) Store.setStock(campo.dataset.stock, leido.valor);
+    else Store.setOverride(campo.dataset.id, { [campo.dataset.campo]: leido.valor });
+}
+
+/** El porqué, con lo que hay que hacer. */
+function porQueNo(motivo) {
+    const m = motivo || 'La nube no respondió.';
+    return /Permiso denegado/.test(m)
+        ? m + ' Copia firebase-rules.json y pégalo en Firebase → Realtime Database → Reglas.'
+        : m;
+}
+
+/**
+ * Cómo va lo que se cambió ahí. Con varios datos juntos —el nombre y el
+ * precio de un plato— manda el que peor está.
+ */
+function letrero(rutas) {
+    const mal = (texto) => `<span class="va mal"><i class="fas fa-circle-exclamation"></i> ${escapar(texto)}</span>`;
+
+    const tecleado = rutas.map(r => escrito[r]).filter(Boolean);
+    const conError = tecleado.find(e => e.error);
+    if (conError) return mal(conError.error);
+
+    // De una casilla que se está escribiendo otra vez ya no importa cómo le fue antes
+    const van = rutas.filter(r => !escrito[r]).map(r => Store.comoVa(r)).filter(Boolean);
+    const alguno = estado => van.find(v => v.estado === estado);
+
+    if (alguno('error')) return mal('No se guardó. ' + porQueNo(alguno('error').motivo));
+    if (tecleado.length) return '<span class="va">Sin guardar</span>';
+    if (alguno('reintentando')) {
+        const motivo = alguno('reintentando').motivo || 'La nube no respondió.';
+        return mal('Todavía no se guarda. ' + motivo.replace(/\.?$/, '.') +
+                   (/reintenta/.test(motivo) ? '' : ' Se reintenta solo.'));
+    }
+    if (alguno('guardando')) return '<span class="va"><i class="fas fa-clock"></i> Guardando…</span>';
+    if (alguno('guardado'))  return '<span class="va bien"><i class="fas fa-check"></i> Guardado</span>';
+    return '';
+}
+
+/**
+ * Lo que dice la casilla: lo tecleado si todavía no se guardó, y si no,
+ * lo guardado. Nunca la que tiene el teclado puesto.
+ */
+function ponerEnCasilla(campo, guardado) {
+    if (campo === document.activeElement) return;
+    const va = escrito[rutaDe(campo)];
+    const texto = va ? va.texto : guardado;
+    if (campo.value !== texto) campo.value = texto;
+}
+
+/** Enter, el botón Guardar y salir de la casilla: los tres guardan. */
+function conectarCasillas(caja, pintar) {
+    const esCasilla = el => !!(el && el.dataset && (el.dataset.stock || el.dataset.campo));
+
+    caja.addEventListener('input', e => {
+        if (!esCasilla(e.target)) return;
+        escrito[rutaDe(e.target)] = { texto: e.target.value };
+        pintar();
+    });
+
+    caja.addEventListener('keydown', e => {
+        if (e.key !== 'Enter' || !esCasilla(e.target)) return;
+        e.preventDefault();
+        guardarCasilla(e.target);
+        e.target.blur();
+    });
+
+    caja.addEventListener('focusout', e => {
+        /* Lo que ya se dijo que está mal no se vuelve a mandar por pasar
+           por encima: hay que corregirlo o tocar Guardar. */
+        const va = esCasilla(e.target) && escrito[rutaDe(e.target)];
+        cambiandoDeCasilla = true;
+        try { if (va && !va.error) guardarCasilla(e.target); }
+        finally { cambiandoDeCasilla = false; }
+
         /* Después del cambio de foco y no durante: si el dedo pasó del
            pollo a la carne, el foco sigue dentro y hay que esperar. */
-        setTimeout(() => { if (caja.dataset.porPintar) pintar(); }, 0);
+        setTimeout(pintar, 0);
     });
+
+    /* Tocar Guardar no le quita el foco a la casilla. Si se lo quitara, se
+       guardaría dos veces: al salir y con el botón. */
+    caja.addEventListener('mousedown', e => {
+        if (e.target.closest('[data-guardar]')) e.preventDefault();
+    });
+
+    caja.addEventListener('click', e => {
+        const boton = e.target.closest('[data-guardar]');
+        if (!boton) return;
+        boton.closest('[data-fila]').querySelectorAll('input').forEach(guardarCasilla);
+        if (escribiendoEn(caja)) document.activeElement.blur();
+        pintar();
+    });
+}
+
+/** Cada vez que un cambio sale, entra o rebota, la pantalla lo dice. */
+function alCambiarLoGuardado(ruta, va) {
+    /* Lo que no se pudo guardar vuelve a su casilla con el motivo, para
+       repetirlo sin teclearlo otra vez. Si ahí ya se está escribiendo otra
+       cosa, gana lo que se está escribiendo. */
+    if (va && va.estado === 'error' && !escrito[ruta]) {
+        const texto = /^menu\/stock\/./.test(ruta) ? (va.valor ? String(va.valor.hay) : '')
+                    : /\/(nombre|precio)$/.test(ruta) ? String(va.valor) : null;
+        if (texto !== null) escrito[ruta] = { texto, error: 'No se guardó. ' + porQueNo(va.motivo) };
+    }
+
+    // La carta del comensal lee cuántos quedan de un sitio aparte
+    if (/^menu\/stock/.test(ruta) && va && /^(guardado|error)$/.test(va.estado)) publicarStockDelPanel();
+
+    renderStock();
+    renderEditorMenu();
+    if (avisoPlato && avisoPlato.stock) renderPlatosDeLaCarta();     // cómo va el número que se le puso
 }
 
 function renderStock() {
     const caja = document.getElementById('stock-hoy');
     if (!caja) return;
 
-    if (escribiendoEn(caja)) { caja.dataset.porPintar = '1'; return; }
-    delete caja.dataset.porPintar;
-
     const guardado = Store.getStock();
     const productos = typeof PRODUCTOS !== 'undefined' ? PRODUCTOS : {};
 
-    const fila = (clave, titulo, comen) => {
+    // Primero los productos compartidos, que son los que importan
+    const filas = Object.keys(productos).map(k => [k, productos[k], platosDelProducto(k)])
+        /* Y cualquier otro plato al que ya se le haya puesto un número. Los
+           demás se le ponen desde su ficha, en "Mesas y platos". */
+        .concat(Object.keys(guardado).filter(k => !productos[k])
+            .map(k => [k, Servicio.nombreProducto(k), []]));
+
+    // Solo se dibuja otra vez si hay una fila de más o de menos
+    const cuales = JSON.stringify(filas);
+    if (caja.dataset.filas !== cuales && !escribiendoEn(caja)) {
+        caja.dataset.filas = cuales;
+        caja.innerHTML = `
+            <div class="bloque">
+                <div class="bloque-head">
+                    <h2>Lo que hay hoy</h2>
+                    <button class="btn-texto" id="btn-borrar-stock">Quitar todos los números</button>
+                </div>
+                <p class="ayuda">
+                    Pon un número solo en lo que esté escaso. Lo que dejes vacío se vende
+                    sin límite, como siempre. Del mismo pollo salen el asado, el apanado,
+                    el junior y la porción: por eso el número es uno solo para los cuatro.
+                    <b>Al día siguiente hay que ponerlo de nuevo</b> — un número viejo
+                    dejaría el local sin poder vender sin que nadie sepa por qué.
+                </p>
+                <p class="ayuda">Se guarda con Enter, con el botón o al pasar a otra casilla.</p>
+                <p class="stock-todos" data-como="todos"></p>
+                ${filas.map(([clave, titulo, comen]) => `
+                <div class="fila-stock" data-fila="${clave}">
+                    <div class="stock-nom">
+                        ${escapar(titulo)}
+                        <span class="stock-como" data-como="${clave}"></span>
+                        ${comen.length > 1 ? `<em>${escapar(comen.join(' · '))}</em>` : ''}
+                    </div>
+                    <div class="stock-der">
+                        <input class="in-stock" type="text" inputmode="numeric" enterkeyhint="done"
+                               maxlength="4" autocomplete="off" placeholder="—"
+                               aria-label="Cuánto hay de ${escapar(titulo)}" data-stock="${clave}">
+                        <button class="btn-guardar" data-guardar="${clave}">Guardar</button>
+                    </div>
+                </div>`).join('')}
+            </div>`;
+    }
+
+    ponerHtml(caja, '[data-como="todos"]', letrero(['menu/stock']));
+
+    filas.forEach(([clave]) => {
+        const fila = caja.querySelector(`[data-fila="${clave}"]`);
+        if (!fila) return;                     // aparecerá cuando suelten la casilla
+
         const s = guardado[clave];
         const quedan = Servicio.quedanDe(clave);
-        const hay = s && typeof s.hay === 'number' ? s.hay : '';
+        const ruta = 'menu/stock/' + clave;
 
         /* Un número puesto ayer no vale hoy: si no se vuelve a poner, el
            plato se vende sin límite. Al revés, el local abriría el jueves
            sin poder vender pollo porque el domingo se acabó. */
-        const vencido = s && quedan === null;
+        const cuantos = numeroVencido(clave)
+              ? '<span class="stock-vencido">el de ayer venció · si hoy hay lo mismo, toca Guardar</span>'
+            : quedan === null ? '<span class="stock-libre">sin límite</span>'
+            : quedan === 0    ? '<span class="stock-cero">se acabó</span>'
+            : `<span class="stock-quedan">quedan ${quedan}</span>`;
 
-        const estado = vencido  ? '<span class="stock-vencido">el de ayer venció</span>'
-                     : quedan === null ? '<span class="stock-libre">sin límite</span>'
-                     : quedan === 0    ? '<span class="stock-cero">se acabó</span>'
-                     : `<span class="stock-quedan">quedan ${quedan}</span>`;
+        fila.className = 'fila-stock' + (quedan === 0 ? ' en-cero' : '') +
+                         (escrito[ruta] && escrito[ruta].error ? ' mal' : '');
+        ponerHtml(fila, '[data-como]', cuantos + ' ' + letrero([ruta]));
 
-        return `
-            <div class="fila-stock ${quedan === 0 ? 'en-cero' : ''}">
-                <div class="stock-nom">
-                    ${titulo}
-                    ${comen.length > 1 ? `<em>${comen.join(' · ')}</em>` : ''}
-                </div>
-                <div class="stock-der">
-                    ${estado}
-                    <input class="in-stock" type="number" min="0" step="1" placeholder="—"
-                           value="${hay}" data-stock="${clave}">
-                </div>
-            </div>`;
-    };
+        const campo = fila.querySelector('[data-stock]');
+        ponerEnCasilla(campo, s && typeof s.hay === 'number' ? String(s.hay) : '');
+        fila.querySelector('[data-guardar]').disabled = !hayQueGuardar(campo);
+    });
+}
 
-    // Primero los productos compartidos, que son los que importan
-    const compartidos = Object.keys(productos)
-        .map(k => fila(k, productos[k], platosDelProducto(k)))
-        .join('');
-
-    /* Y cualquier otro plato al que ya se le haya puesto un número. Los
-       demás se le ponen desde su propia fila, más abajo en el editor. */
-    const sueltos = Object.keys(guardado)
-        .filter(k => !productos[k])
-        .map(k => {
-            const p = Store.findPlato(k);
-            return fila(k, p ? p.nombre : k, []);
-        }).join('');
-
-    caja.innerHTML = `
-        <div class="bloque">
-            <div class="bloque-head">
-                <h2>Lo que hay hoy</h2>
-                <button class="btn-texto" id="btn-borrar-stock">Quitar todos los números</button>
-            </div>
-            <p class="ayuda">
-                Pon un número solo en lo que esté escaso. Lo que dejes vacío se vende
-                sin límite, como siempre. Del mismo pollo salen el asado, el apanado,
-                el junior y la porción: por eso el número es uno solo para los cuatro.
-                <b>Al día siguiente hay que ponerlo de nuevo</b> — un número viejo
-                dejaría el local sin poder vender sin que nadie sepa por qué.
-            </p>
-            ${compartidos}${sueltos}
-        </div>`;
+function ponerHtml(dentro, cual, html) {
+    const nodo = dentro.querySelector(cual);
+    if (nodo) nodo.innerHTML = html;
 }
 
 function conectarStock() {
     const caja = document.getElementById('stock-hoy');
     if (!caja) return;
 
-    caja.addEventListener('change', async e => {
-        const campo = e.target.closest('[data-stock]');
-        if (!campo) return;
+    Store.alGuardar(alCambiarLoGuardado);
+    conectarCasillas(caja, renderStock);
 
-        const r = Store.setStock(campo.dataset.stock, campo.value === '' ? null : campo.value);
-        publicarStockDelPanel();
-        renderStock();
-        renderEditorMenu();
-
-        /* Si no llegó a la nube hay que decirlo AHORA. Los celulares del
-           salón se quedan con lo que diga la nube, así que en seis
-           segundos este número desaparece solo — y sin aviso, el gerente
-           lo escribe tres veces creyendo que la pantalla falla. */
-        if (Nube.activo && !(await r.salio)) avisarStockNoSalio();
-    });
-
-    caja.addEventListener('click', async e => {
+    caja.addEventListener('click', e => {
         if (!e.target.closest('#btn-borrar-stock')) return;
         if (!confirm('¿Quitar todos los números? Todo vuelve a venderse sin límite.')) return;
-        const salio = Store.quitarStock();
-        publicarStockDelPanel();
+        Object.keys(escrito).filter(r => /^menu\/stock\//.test(r)).forEach(r => { delete escrito[r]; });
+        Store.quitarStock();
         renderStock();
         renderEditorMenu();
-        if (Nube.activo && !(await salio)) avisarStockNoSalio();
     });
-
-    pintarAlSoltar(caja, renderStock);
 }
 
 /** El número que ve la carta del comensal, que no puede restar sola. */
 function publicarStockDelPanel() {
     Store.publicarEspejo(Servicio.quedanTodos());
-}
-
-/**
- * El número no llegó a la nube.
- *
- * No es un aviso pequeño: el resto de los celulares se queda con lo que
- * diga la nube, así que dentro de seis segundos este número desaparece
- * de esta misma pantalla. Sin decirlo, el gerente lo escribe otra vez,
- * y otra, culpando al programa.
- */
-function avisarStockNoSalio() {
-    const caja = document.getElementById('stock-hoy');
-    if (!caja || caja.querySelector('.stock-alarma')) return;
-
-    /* El motivo de verdad, no uno supuesto. Antes decía siempre "las
-       reglas", y casi nunca eran las reglas: era la red o una conexión
-       que no llegó a tiempo. Mandar a alguien a tocar Firebase por un
-       wifi flojo es peor que no decirle nada. */
-    const motivo = (Nube.fallo && Nube.fallo()) || '';
-    const permiso = /Permiso denegado/.test(motivo);
-
-    const aviso = document.createElement('div');
-    aviso.className = 'stock-alarma';
-    aviso.innerHTML = `
-        <strong><i class="fas fa-triangle-exclamation"></i> El número no se guardó en la nube</strong>
-        <span>${escapar(motivo || 'La nube no respondió.')}
-              ${permiso
-                ? 'Copia <code>firebase-rules.json</code> y pégalo en Firebase → Realtime Database → Reglas.'
-                : 'Los celulares del salón no lo ven todavía: vuelve a escribirlo.'}</span>`;
-    caja.prepend(aviso);
 }
 
 /**
@@ -1774,42 +1894,70 @@ function renderEditorMenu() {
     const cont = document.getElementById('editor-menu');
     if (!cont) return;
 
-    /* Lo mismo que "Lo que hay hoy": cada número de stock rehace también
-       esta lista, y un precio a medio escribir se perdía con él. */
-    if (escribiendoEn(cont)) { cont.dataset.porPintar = '1'; return; }
-    delete cont.dataset.porPintar;
-
     const menu = Store.getMenu();
 
-    cont.innerHTML = menu.map(cat => `
-        <div class="bloque">
-            <h2><i class="fas ${cat.icono}"></i> ${cat.nombre}</h2>
-            ${cat.platos.map(p => `
-                <div class="fila-plato ${p.agotado ? 'agotado' : ''}">
-                    <input class="in-nombre" type="text" value="${p.nombre.replace(/"/g, '&quot;')}"
-                           data-campo="nombre" data-id="${p.id}">
-                    ${pistaDeStock(p)}
-                    <div class="fila-acciones">
-                        <div class="in-precio-wrap">
-                            <span>${cfgPanel.moneda || '$'}</span>
-                            <input class="in-precio" type="number" step="0.25" min="0" placeholder="—"
-                                   value="${typeof p.precio === 'number' && !isNaN(p.precio) ? Number(p.precio).toFixed(2) : ''}"
-                                   data-campo="precio" data-id="${p.id}">
+    /* Lo mismo que "Lo que hay hoy": se dibuja una vez, y otra solo si
+       aparece o desaparece un plato. Lo demás se cambia en su sitio. */
+    const cuales = JSON.stringify(menu.map(c => [c.nombre, c.platos.map(p => p.id)]));
+    if (cont.dataset.filas !== cuales && !escribiendoEn(cont)) {
+        cont.dataset.filas = cuales;
+        cont.innerHTML = menu.map(cat => `
+            <div class="bloque">
+                <h2><i class="fas ${cat.icono}"></i> ${cat.nombre}</h2>
+                ${cat.platos.map(p => `
+                    <div class="fila-plato" data-fila="${p.id}">
+                        <div class="plato-que">
+                            <input class="in-nombre" type="text" maxlength="60" autocomplete="off"
+                                   enterkeyhint="done" data-campo="nombre" data-id="${p.id}">
+                            <span class="plato-pista"></span>
+                            <span class="plato-como"></span>
                         </div>
-                        <button class="btn-agotado ${p.agotado ? 'on' : ''}" data-agotado="${p.id}">
-                            ${p.agotado ? 'Agotado' : 'Disponible'}
-                        </button>
-                        <button class="btn-estrella ${p.destacado ? 'on' : ''}" data-destacado="${p.id}"
-                                title="Marcar como el más pedido">
-                            <i class="fas fa-star"></i>
-                        </button>
-                    </div>
-                </div>`).join('')}
-        </div>`).join('');
+                        <div class="fila-acciones">
+                            <div class="in-precio-wrap">
+                                <span>${cfgPanel.moneda || '$'}</span>
+                                <input class="in-precio" type="text" inputmode="decimal" enterkeyhint="done"
+                                       autocomplete="off" placeholder="—" data-campo="precio" data-id="${p.id}">
+                            </div>
+                            <button class="btn-agotado" data-agotado="${p.id}"></button>
+                            <button class="btn-estrella" data-destacado="${p.id}"
+                                    title="Marcar como el más pedido">
+                                <i class="fas fa-star"></i>
+                            </button>
+                            <button class="btn-guardar" data-guardar="${p.id}">Guardar</button>
+                        </div>
+                    </div>`).join('')}
+            </div>`).join('');
+    }
+
+    menu.forEach(cat => cat.platos.forEach(p => {
+        const fila = cont.querySelector(`[data-fila="${p.id}"]`);
+        if (!fila) return;                     // aparecerá cuando suelten la casilla
+
+        const nombre = fila.querySelector('.in-nombre');
+        const precio = fila.querySelector('.in-precio');
+        ponerEnCasilla(nombre, p.nombre);
+        ponerEnCasilla(precio, typeof p.precio === 'number' && !isNaN(p.precio) ? p.precio.toFixed(2) : '');
+
+        fila.className = 'fila-plato' + (p.agotado ? ' agotado' : '');
+        ponerHtml(fila, '.plato-pista', pistaDeStock(p));
+        ponerHtml(fila, '.plato-como', letrero(['nombre', 'precio', 'agotado', 'destacado']
+            .map(campo => `menu/overrides/${p.id}/${campo}`)));
+
+        const ag = fila.querySelector('.btn-agotado');
+        ag.className = 'btn-agotado' + (p.agotado ? ' on' : '');
+        ag.textContent = p.agotado ? 'Agotado' : 'Disponible';
+        fila.querySelector('.btn-estrella').className = 'btn-estrella' + (p.destacado ? ' on' : '');
+        fila.querySelector('.btn-guardar').hidden = !hayQueGuardar(nombre) && !hayQueGuardar(precio);
+    }));
+
+    const reset = document.getElementById('como-reset');
+    if (reset) reset.innerHTML = letrero(['menu/overrides']);
 }
 
 function conectarEditor() {
     const cont = document.getElementById('editor-menu');
+
+    conectarCasillas(cont, renderEditorMenu);
 
     cont.addEventListener('click', e => {
         const ag = e.target.closest('[data-agotado]');
@@ -1825,25 +1973,447 @@ function conectarEditor() {
             renderEditorMenu();
         }
     });
+}
 
-    cont.addEventListener('change', e => {
-        const campo = e.target.dataset.campo;
-        if (!campo) return;
-        const id = e.target.dataset.id;
+/* ============================================================
+   MESAS Y PLATOS
 
-        if (campo === 'precio') {
-            const valor = parseFloat(e.target.value);
-            if (isNaN(valor) || valor < 0) { renderEditorMenu(); return; }
-            Store.setOverride(id, { precio: valor });
-        } else {
-            const texto = e.target.value.trim();
-            if (!texto) { renderEditorMenu(); return; }
-            Store.setOverride(id, { nombre: texto });
-        }
-        avisar('Cambio guardado');
+   Lo de todos los días está en Menú y lo puede tocar también el asador.
+   Aquí se cambia lo que el local TIENE: qué mesas y qué platos. Solo el
+   gerente, y las reglas de la nube dicen lo mismo.
+
+   DESACTIVAR NO ES BORRAR, y por eso aquí no hay ningún botón de borrar:
+   de una mesa cuelgan sus cuentas y de un plato sus tandas y la
+   contabilidad de meses.
+
+   La ficha se queda abierta hasta que la nube diga que sí. Si dice que
+   no, lo escrito sigue ahí con el motivo al lado. Y por eso las fichas y
+   las listas van en cajas separadas: un aviso de la nube puede rehacer
+   la lista sin tocarle el teclado a quien está escribiendo.
+   ============================================================ */
+
+let fichaMesa  = null;      // la que está abierta: { n } — con n en 0, es nueva
+let fichaPlato = null;      // { id, cat, usa, estacion, acomp, … } — sin id, es nuevo
+let avisoPlato = null;      // lo último que se hizo, en su renglón: { id, texto, mal, stock }
+
+/** Rehace una caja solo si cambió: así nadie se queda tocando un botón que ya no existe. */
+const pintado = new Map();
+function ponerSiCambia(caja, html) {
+    if (!caja || pintado.get(caja) === html) return;
+    pintado.set(caja, html);
+    caja.innerHTML = html;
+}
+
+function renderCarta() {
+    if (!puedeVer('carta')) return;
+    renderMesas();
+    renderPlatosDeLaCarta();
+}
+
+/* ---------- Las mesas ---------- */
+
+const conCuentaAbierta = n => hayServicio() && Servicio.sesionesAbiertasDeMesa(n).length > 0;
+
+function renderMesas() {
+    ponerSiCambia(document.getElementById('mesas-lista'), Store.getMesas().map(m => {
+        const dice = [m.activa ? '' : 'desactivada', conCuentaAbierta(m.n) ? 'con cuenta' : ''].filter(Boolean).join(' · ');
+        return `
+            <button class="mesa-ficha ${m.activa ? '' : 'apagada'} ${fichaMesa && fichaMesa.n === m.n ? 'on' : ''}"
+                    data-mesa="${m.n}">
+                <b class="${m.conNombre ? 'nombre' : ''}">${escapar(m.nombre)}</b>
+                <small>${dice}</small>
+            </button>`;
+    }).join(''));
+}
+
+function avisarMesas(texto, mal) {
+    const el = document.getElementById('aviso-mesas');
+    el.className = 'carta-aviso' + (mal ? ' mal' : '');
+    el.textContent = texto || '';
+}
+
+function abrirFichaMesa(n) {
+    const m = n ? Store.getMesas().find(x => x.n === n) : null;
+    fichaMesa = { n: m ? m.n : 0, guardando: false };
+    avisarMesas('');
+
+    document.getElementById('mesa-form').innerHTML = `
+        <div class="ficha">
+            <h3>${m ? 'Cambiar ' + escapar(Store.laMesa(m.n)) : 'Mesa nueva'}</h3>
+            <label class="campo-panel"><span>Número o nombre</span>
+                <input id="mesa-nombre" maxlength="25" autocomplete="off" enterkeyhint="done"
+                       placeholder="Ej: 12, o Terraza" value="${m ? escapar(m.nombre) : ''}"></label>
+            <p class="ficha-mal" id="mesa-mal" aria-live="assertive"></p>
+            <div class="ficha-btns">
+                <button class="btn-principal" data-mesa-guardar>Guardar</button>
+                ${m ? `<button class="btn-ficha" data-mesa-activa="${m.activa ? '' : 'si'}">${m.activa ? 'Desactivar' : 'Volver a activar'}</button>` : ''}
+                <button class="btn-ficha" data-mesa-cerrar>Cancelar</button>
+            </div>
+        </div>`;
+    renderMesas();
+    document.getElementById('mesa-nombre').focus();
+}
+
+function cerrarFichaMesa() {
+    fichaMesa = null;
+    document.getElementById('mesa-form').innerHTML = '';
+    renderMesas();
+}
+
+/** @param activa  solo prender o apagar la mesa, sin mirar lo que haya escrito en la ficha */
+async function guardarFichaMesa(activa) {
+    const f = fichaMesa;
+    if (!f || f.guardando) return;
+    const m = f.n && Store.getMesas().find(x => x.n === f.n);
+
+    f.guardando = true;
+    apagarFicha('mesa-form', true);
+    const r = await Store.guardarMesa({
+        n: f.n || undefined,
+        nombre: activa === undefined ? document.getElementById('mesa-nombre').value : m.nombre,
+        activa: activa !== undefined ? activa : m ? m.activa : true
+    });
+    f.guardando = false;
+    if (fichaMesa !== f) return;
+    apagarFicha('mesa-form', false);
+
+    if (!r.ok) { document.getElementById('mesa-mal').textContent = porQueNo(r.motivo); return; }
+
+    const cual = Store.nombreMesa(r.n);
+    cerrarFichaMesa();
+    avisarMesas(activa === false
+        ? `${cual} ya no sale para pedidos nuevos.` + (conCuentaAbierta(r.n) ? ' Tiene una cuenta abierta: el mesero la sigue viendo hasta que se cobre.' : '')
+        : `${cual}: guardada. Sale en las demás pantallas en unos segundos.`);
+}
+
+/** Mientras la nube contesta no se toca nada, y el botón lo dice. */
+function apagarFicha(id, si) {
+    const caja = document.getElementById(id);
+    caja.querySelectorAll('input, select, button').forEach(x => { x.disabled = si; });
+    const boton = caja.querySelector('.btn-principal');
+    if (boton) boton.innerHTML = si ? '<i class="fas fa-clock"></i> Guardando…' : 'Guardar';
+    const mal = caja.querySelector('.ficha-mal');
+    if (mal && si) mal.textContent = '';
+}
+
+/* ---------- Los platos ---------- */
+
+/* Dónde puede ir un plato nuevo. La tarrina no es algo que se pida, y un
+   mixto necesita decir entre qué carnes se escoge: esos no se crean aquí. */
+const categoriasParaPlatos = () => MENU.filter(c => c.id !== 'extras' && c.id !== 'mixtos');
+
+/* Las porciones y las bebidas no se cocinan como un plato: se piden a
+   cualquier hora y nadie escoge quién las prepara. No se puede pasar un
+   plato de un lado al otro, porque su identificador dice de cuáles es. */
+const deQueLado = catId => catId === 'porciones' || catId === 'bebidas' ? catId : 'platos';
+
+const QUIEN = { asador: 'Parrilla', cocina: 'Cocina', barra: 'El mesero' };
+
+/** Lo que se puede marcar: cada menestra por su lado. */
+const acompParaMarcar = () => Object.keys(GUARNICIONES).flatMap(g => g === 'menestra'
+    ? Object.keys(MENESTRAS).map(k => [k, 'Menestra de ' + MENESTRAS[k]])
+    : [[g, GUARNICIONES[g].charAt(0).toUpperCase() + GUARNICIONES[g].slice(1)]]);
+
+/** De la guarnición de un plato o de una categoría, a lo que va marcado en la ficha. */
+const marcados = (guarnicion, clases) => Object.fromEntries(acompParaMarcar().map(([k]) =>
+    [k, MENESTRAS[k] ? guarnicion.includes('menestra') && (!clases || clases.includes(k)) : guarnicion.includes(k)]));
+
+function filaDeLaCarta(p) {
+    const conQue = Servicio.acompanantesDe(p.id);
+    const stock = p.elegir ? null : Servicio.quedanDe(Servicio.productoDe(p.id));
+    const partes = [
+        p.elegir ? 'carnes a elegir' : p.usa && p.usa !== p.id ? Servicio.nombreProducto(p.usa) : '',
+        p.estacion === 'barra' ? '' : QUIEN[p.estacion],
+        conQue.length && deQueLado(p.catId) === 'platos' ? 'con ' + conQue.join(', ') : '',
+        stock === null ? '' : stock === 0 ? 'se acabó' : 'quedan ' + stock,
+        p.agotado && !p.inactivo ? 'agotado hoy' : ''
+    ].filter(Boolean);
+    /* Lo que acaba de pasar se dice aquí mismo, en el plato: la lista es
+       larga, y un aviso arriba del todo no lo ve nadie. */
+    const a = avisoPlato && avisoPlato.id === p.id ? avisoPlato : null;
+    return `
+        <div class="fila-carta ${p.inactivo ? 'apagada' : ''}" data-carta="${p.id}">
+            <div class="carta-que">
+                <span><b>${escapar(p.nombre)}</b>
+                    ${typeof p.precio === 'number' ? `<span class="carta-precio">${dinero(p.precio)}</span>` : ''}
+                    ${p.inactivo ? '<span class="carta-no">desactivado</span>' : ''}</span>
+                <small>${escapar(partes.join(' · '))}</small>
+            </div>
+            <div class="carta-btns">
+                <button class="btn-ficha" data-plato-editar="${p.id}">Editar</button>
+                <button class="btn-ficha" data-plato-activo="${p.id}">${p.inactivo ? 'Activar' : 'Desactivar'}</button>
+            </div>
+            ${a ? `<p class="carta-aviso ${a.mal ? 'mal' : ''}" role="status">${escapar(a.texto)}${
+                a.stock ? ` Cuánto hay: ${letrero([a.stock])}` : ''}</p>` : ''}
+        </div>`;
+}
+
+function renderPlatosDeLaCarta() {
+    ponerSiCambia(document.getElementById('platos-lista'), Store.getMenuCompleto()
+        .filter(c => c.id !== 'extras' && c.platos.length)
+        .map(cat => `
+            <div class="bloque">
+                <h2><i class="fas ${cat.icono}"></i> ${escapar(cat.nombre)}</h2>
+                ${cat.platos.map(p => filaDeLaCarta({ ...p, catId: cat.id })).join('')}
+            </div>`).join(''));
+}
+
+function avisarPlato(id, texto, mal, stock) {
+    avisoPlato = { id, texto, mal, stock };
+    renderPlatosDeLaCarta();
+}
+
+/** El número que hoy vale para ese producto, como se escribió. '' si no tiene. */
+function stockEscrito(producto) {
+    const s = Store.getStock()[producto];
+    return s && !numeroVencido(producto) ? String(s.hay) : '';
+}
+
+function abrirFichaPlato(id) {
+    const p = id ? Store.findPlato(id) : null;
+    const cat = p ? Servicio.categoriaDe(id) : categoriasParaPlatos()[0];
+    fichaPlato = {
+        id: p ? p.id : '', ids: {}, desde: window.scrollY,
+        cat: cat.id,
+        usa: p && p.usa !== p.id ? p.usa || '' : p ? '' : Object.keys(PRODUCTOS)[0],
+        estacion: p ? p.estacion : cat.estacion,
+        acomp: p ? marcados(Servicio.guarnicionDe(p.id), p.menestras) : marcados(cat.guarnicion || []),
+        tocoAcomp: false, tocoStock: false, guardando: false
+    };
+    avisoPlato = null;
+    renderPlatosDeLaCarta();
+
+    // Un plato de la carta de siempre no cambia de categoría; uno nuevo, entre las de su lado
+    const cuales = !p ? categoriasParaPlatos()
+        : p.nuevo ? categoriasParaPlatos().filter(c => deQueLado(c.id) === deQueLado(cat.id)) : [];
+
+    document.getElementById('plato-form').innerHTML = `
+        <div class="ficha">
+            <h3>${p ? 'Cambiar ' + escapar(p.nombre) : 'Plato nuevo'}</h3>
+            <label class="campo-panel"><span>Nombre</span>
+                <input id="plato-nombre" maxlength="60" autocomplete="off" placeholder="Ej: Lomo Fino"
+                       value="${p ? escapar(p.nombre) : ''}"></label>
+            <div class="enlace-opciones">
+                <label class="campo-panel"><span>Precio</span>
+                    <input id="plato-precio" type="text" inputmode="decimal" autocomplete="off" placeholder="0.00"
+                           value="${p && typeof p.precio === 'number' ? p.precio.toFixed(2) : ''}"></label>
+                ${cuales.length > 1 ? `
+                <label class="campo-panel"><span>Categoría</span>
+                    <select id="plato-cat">${cuales.map(c =>
+                        `<option value="${c.id}" ${c.id === cat.id ? 'selected' : ''}>${escapar(c.nombre)}</option>`).join('')}</select></label>` : `
+                <div class="campo-panel"><span>Categoría</span><p class="ficha-fijo">${escapar(cat.nombre)}</p></div>`}
+            </div>
+            ${p && p.elegir ? '<p class="ayuda">Sus carnes se escogen al tomar el pedido: por eso no lleva proteína ni número propio.</p>' : `
+            <label class="campo-panel"><span>Proteína o plato base</span>
+                <select id="plato-usa">
+                    ${Object.keys(PRODUCTOS).map(k => `<option value="${k}" ${k === fichaPlato.usa ? 'selected' : ''}>${escapar(PRODUCTOS[k])}</option>`).join('')}
+                    <option value="" ${fichaPlato.usa ? '' : 'selected'}>Ninguna de estas: lleva su propia cuenta</option>
+                </select></label>`}
+            <div id="plato-quien"></div>
+            <div id="plato-acomp"></div>
+            ${p && p.elegir ? '' : `
+            <label class="campo-panel"><span>Cuánto hay hoy</span>
+                <input id="plato-stock" type="text" inputmode="numeric" maxlength="4" autocomplete="off" placeholder="Vacío: sin límite">
+                <em id="plato-stock-nota"></em></label>`}
+            <p class="ficha-mal" id="plato-mal" aria-live="assertive"></p>
+            <div class="ficha-btns">
+                <button class="btn-principal" data-plato-guardar>Guardar</button>
+                <button class="btn-ficha" data-plato-cerrar>Cancelar</button>
+            </div>
+        </div>`;
+    pintarFichaPlato();
+    document.getElementById('bloque-plato').scrollIntoView({ block: 'start' });
+    if (!p) document.getElementById('plato-nombre').focus();
+}
+
+/** Lo que depende de lo escogido: quién lo prepara, con qué viene y cuánto hay. */
+function pintarFichaPlato() {
+    const f = fichaPlato;
+    const lado = deQueLado(f.cat);
+    const ficha = (on, dato, texto) =>
+        `<button type="button" class="chip-ficha ${on ? 'on' : ''}" aria-pressed="${!!on}" ${dato}>${escapar(texto)}</button>`;
+
+    document.getElementById('plato-quien').innerHTML = lado !== 'platos' ? '' : `
+        <div class="campo-panel"><span>Quién lo prepara</span>
+            <div class="chips-ficha">
+                ${['asador', 'cocina'].map(e => ficha(f.estacion === e, `data-quien="${e}"`, QUIEN[e])).join('')}
+            </div></div>`;
+
+    const clases = Object.keys(MENESTRAS).filter(k => f.acomp[k]);
+    document.getElementById('plato-acomp').innerHTML = lado === 'bebidas' ? '' : `
+        <div class="campo-panel"><span>${lado === 'porciones' ? 'Qué trae la porción' : 'Acompañantes'}</span>
+            <div class="chips-ficha">
+                ${acompParaMarcar().map(([k, nombre]) => ficha(f.acomp[k], `data-acomp="${k}"`, nombre)).join('')}
+            </div>
+            <em>${clases.length === 1 ? `Saldrá siempre con menestra de ${escapar(MENESTRAS[clases[0]])}: no se le pregunta al cliente.`
+                : clases.length > 1 ? 'De qué quiere la menestra se le pregunta al tomar el pedido.' : ''}</em></div>`;
+
+    const campo = document.getElementById('plato-stock');
+    if (!campo) return;
+    const producto = f.usa || f.id;
+    if (!f.tocoStock) campo.value = producto ? stockEscrito(producto) : '';
+    const comen = f.usa ? platosDelProducto(f.usa) : [];
+    document.getElementById('plato-stock-nota').textContent = f.usa
+        ? `Es el número de ${Servicio.nombreProducto(f.usa).toLowerCase()}, uno solo para todos los que salen de ahí${comen.length ? ': ' + comen.join(', ') : ''}.`
+        : 'Vale por hoy, como los demás.';
+}
+
+function cerrarFichaPlato() {
+    fichaPlato = null;
+    document.getElementById('plato-form').innerHTML = '';
+}
+
+/** Un nombre que ya está en la carta, para no terminar con dos iguales. */
+function platoRepetido(nombre, menosEste) {
+    const clave = t => String(t).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+    const otro = Store.getMenuCompleto().flatMap(c => c.platos.map(p => ({ ...p, categoria: c.nombre })))
+        .find(p => p.id !== menosEste && clave(p.nombre) === clave(nombre));
+    return !otro ? '' : `Ya hay un plato que se llama así, en ${otro.categoria}` +
+        (otro.inactivo ? ', pero está desactivado: actívalo en vez de crear otro.' : '.');
+}
+
+async function guardarFichaPlato() {
+    const f = fichaPlato;
+    if (!f || f.guardando) return;
+    const texto = id => { const el = document.getElementById(id); return el ? el.value : ''; };
+    const no = motivo => { document.getElementById('plato-mal').textContent = motivo; };
+
+    const p = f.id ? Store.findPlato(f.id) : null;
+    const nombre = leerNombre(texto('plato-nombre'));
+    if (nombre.error) return no(nombre.error);
+    const repetido = (!p || p.nombre !== nombre.valor) && platoRepetido(nombre.valor, f.id);
+    if (repetido) return no(repetido);
+
+    // Lo que ya salía sin precio —"pregunta al mesero"— puede seguir así
+    const sinPrecio = p && typeof p.precio !== 'number' && !texto('plato-precio').trim();
+    const precio = sinPrecio ? {} : leerPrecio(texto('plato-precio'));
+    if (precio.error) return no(precio.error);
+
+    const cantidad = f.tocoStock ? leerCantidad(texto('plato-stock')) : {};
+    if (cantidad.error) return no('Cuánto hay hoy: ' + cantidad.error.charAt(0).toLowerCase() + cantidad.error.slice(1));
+
+    const lado = deQueLado(f.cat);
+    const ficha = { nombre: nombre.valor, estacion: f.estacion };
+    if (!sinPrecio) ficha.precio = precio.valor;
+    if (lado !== 'bebidas') ficha.acomp = f.acomp;
+    if (f.usa) ficha.usa = f.usa;
+
+    let id = f.id, hecho;
+    f.guardando = true;
+    apagarFicha('plato-form', true);
+    if (!p) {
+        /* El mismo identificador en todos los intentos de esta ficha: si la
+           respuesta se perdió y se vuelve a guardar, no salen dos platos. */
+        id = f.ids[lado] = f.ids[lado] || Store.nuevoIdPlato(f.cat);
+        hecho = await Store.crearPlato(id, { cat: f.cat, ...ficha });
+    } else {
+        const era = { nombre: p.nombre, precio: p.precio, estacion: p.estacion, usa: p.usa || p.id,
+                      acomp: marcados(Servicio.guarnicionDe(p.id), p.menestras) };
+        // Sin proteína compartida, es su propio producto
+        if (!p.elegir) ficha.usa = f.usa || p.id;
+        const cambios = {};
+        Object.keys(ficha).forEach(k => {
+            if (JSON.stringify(ficha[k]) !== JSON.stringify(era[k])) cambios[k] = ficha[k];
+        });
+        const otraCat = f.cat !== Servicio.categoriaDe(id).id ? f.cat : '';
+        hecho = Object.keys(cambios).length || otraCat ? await Store.cambiarPlato(id, cambios, otraCat) : { ok: true };
+    }
+    f.guardando = false;
+    if (fichaPlato !== f) return;
+    apagarFicha('plato-form', false);
+    if (!hecho.ok) return no(porQueNo(hecho.motivo));
+
+    let ruta = '';
+    if (f.tocoStock) {
+        const producto = Servicio.productoDe(id);
+        ruta = 'menu/stock/' + producto;
+        Store.setStock(producto, cantidad.valor);
+    }
+    cerrarFichaPlato();
+    avisarPlato(id, p ? 'Guardado.' : 'Ya está en el menú. Sale en las demás pantallas en unos segundos.', false, ruta);
+    const fila = document.querySelector(`[data-carta="${id}"]`);
+    if (fila) fila.scrollIntoView({ block: 'center' });
+}
+
+async function activarPlato(id, boton) {
+    const p = Store.findPlato(id);
+    if (!p) return;
+    const apagar = !p.inactivo;
+    boton.disabled = true;
+    boton.textContent = 'Guardando…';
+    const r = await Store.cambiarPlato(id, { inactivo: apagar });
+    renderEditorMenu();
+    renderStock();
+
+    const enMixtos = MENU.some(c => c.platos.some(x => x.elegir && x.elegir.entre.includes(id)));
+    pintado.delete(document.getElementById('platos-lista'));       // aunque diga lo mismo: el botón quedó apagado
+    avisarPlato(id, !r.ok ? 'No se guardó. ' + porQueNo(r.motivo)
+        : apagar ? `Ya no sale para pedidos nuevos${enMixtos ? ', tampoco como carne de los mixtos' : ''}. Lo que ya se pidió sigue igual.`
+        : 'Vuelve a estar en el menú.', !r.ok);
+}
+
+function conectarCarta() {
+    const alTocar = (id, f) => document.getElementById(id).addEventListener('click', f);
+    const alEnter = (id, f) => document.getElementById(id).addEventListener('keydown', e => {
+        if (e.key !== 'Enter' || e.target.tagName !== 'INPUT') return;
+        e.preventDefault();
+        f();
     });
 
-    pintarAlSoltar(cont, renderEditorMenu);
+    alTocar('btn-nueva-mesa', () => abrirFichaMesa(0));
+    alTocar('mesas-lista', e => {
+        const b = e.target.closest('[data-mesa]');
+        if (b && !(fichaMesa && fichaMesa.guardando)) abrirFichaMesa(Number(b.dataset.mesa));
+    });
+    alTocar('mesa-form', e => {
+        if (e.target.closest('[data-mesa-guardar]')) return guardarFichaMesa();
+        if (e.target.closest('[data-mesa-cerrar]')) return cerrarFichaMesa();
+        const activa = e.target.closest('[data-mesa-activa]');
+        if (activa) guardarFichaMesa(!!activa.dataset.mesaActiva);
+    });
+    alEnter('mesa-form', () => guardarFichaMesa());
+
+    alTocar('btn-nuevo-plato', () => { if (!(fichaPlato && fichaPlato.guardando)) abrirFichaPlato(''); });
+    alTocar('platos-lista', e => {
+        const editar = e.target.closest('[data-plato-editar]');
+        if (editar && !(fichaPlato && fichaPlato.guardando)) return abrirFichaPlato(editar.dataset.platoEditar);
+        const activo = e.target.closest('[data-plato-activo]');
+        if (activo) activarPlato(activo.dataset.platoActivo, activo);
+    });
+    alTocar('plato-form', e => {
+        if (e.target.closest('[data-plato-guardar]')) return guardarFichaPlato();
+        if (e.target.closest('[data-plato-cerrar]')) {
+            const { desde } = fichaPlato;
+            cerrarFichaPlato();
+            window.scrollTo(0, desde);          // de vuelta a lo que se estaba mirando
+            return;
+        }
+        const quien = e.target.closest('[data-quien]');
+        if (quien) { fichaPlato.estacion = quien.dataset.quien; return pintarFichaPlato(); }
+        const acomp = e.target.closest('[data-acomp]');
+        if (acomp) {
+            const k = acomp.dataset.acomp;
+            fichaPlato.acomp = { ...fichaPlato.acomp, [k]: !fichaPlato.acomp[k] };
+            fichaPlato.tocoAcomp = true;
+            pintarFichaPlato();
+        }
+    });
+    alEnter('plato-form', () => guardarFichaPlato());
+
+    document.getElementById('plato-form').addEventListener('change', e => {
+        if (e.target.id === 'plato-usa') { fichaPlato.usa = e.target.value; pintarFichaPlato(); }
+        if (e.target.id === 'plato-cat') {
+            const cat = MENU.find(c => c.id === e.target.value);
+            fichaPlato.cat = cat.id;
+            fichaPlato.estacion = cat.estacion;
+            // Con qué viene se toma de la categoría, si nadie lo marcó a mano
+            if (!fichaPlato.tocoAcomp) fichaPlato.acomp = marcados(cat.guarnicion || []);
+            pintarFichaPlato();
+        }
+    });
+    document.getElementById('plato-form').addEventListener('input', e => {
+        if (e.target.id === 'plato-stock') fichaPlato.tocoStock = true;
+    });
 }
 
 function exportarArchivo() {
@@ -1991,6 +2561,7 @@ function renderTodo() {
     renderPedidos();
     renderStock();
     renderEditorMenu();
+    renderCarta();
     renderNumeros();
     renderContabilidad();
     renderFiados();
@@ -2006,6 +2577,7 @@ document.addEventListener('DOMContentLoaded', () => {
     conectarTabs();
     conectarEditor();
     conectarStock();
+    conectarCarta();
     conectarContabilidad();
     conectarFiados();
     conectarGastos();
@@ -2027,7 +2599,9 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btn-guardar-local').addEventListener('click', guardarLocal);
 
     document.getElementById('btn-reset').addEventListener('click', () => {
-        if (confirm('¿Deshacer todos los cambios de precios y agotados? El menú vuelve a como estaba.')) {
+        if (confirm('¿Deshacer todos los cambios de precios, nombres, acompañantes y agotados? ' +
+                    'Cada plato vuelve a como estaba al crearlo.\n\n' +
+                    'Las mesas, los platos que agregaste y los que desactivaste se quedan como están.')) {
             Store.resetOverrides();
             renderTodo();
         }

@@ -56,7 +56,7 @@ function pintarTracker(pedido) {
     const donde = document.getElementById('tracker-donde');
     if (donde) {
         donde.textContent = mesa
-            ? (mesa.tipo === 'llevar' ? (mesa.nombre || 'Para llevar') : 'Mesa ' + mesa.mesa)
+            ? (mesa.tipo === 'llevar' ? (mesa.nombre || 'Para llevar') : Store.nombreMesa(mesa.mesa))
             : (pedido.donde || 'Tu pedido');
     }
     const barra = document.getElementById('order-tracker');

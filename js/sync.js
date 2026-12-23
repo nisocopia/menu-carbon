@@ -204,6 +204,53 @@ const Sync = (() => {
         return (uid && equipo[uid]) || null;
     }
 
+    /* ---------------- LA HORA DEL SERVIDOR ----------------
+
+       Hasta cuándo se puede cambiar un pedido lo mide la nube con SU
+       reloj. Si la pantalla lo midiera con el del celular, uno adelantado
+       dos minutos diría "ya no se puede" cuando todavía sí, y uno
+       atrasado dejaría corregir para que después la nube lo rechace.
+
+       Se le pregunta la hora a la nube —escribiéndole "pon aquí la tuya"
+       en un sitio que es solo de esta cuenta, y ella contesta con el
+       número— y se guarda cuánto se lleva con la de este celular. De ahí
+       en adelante la hora se saca sin volver a preguntar.
+
+       Si no se pudo preguntar, vale la última diferencia que se supo, y
+       si nunca se supo ninguna, la del celular. No hay riesgo en eso: el
+       que decide sigue siendo el servidor. */
+
+    const CLAVE_RELOJ = 'menu_sync_reloj';
+    let desfase = 0;
+    try { desfase = Number(localStorage.getItem(CLAVE_RELOJ)) || 0; } catch (e) { /* sin almacén: la del celular */ }
+
+    /** Qué hora es, en milisegundos, según la nube. */
+    const ahora = () => Date.now() + desfase;
+
+    async function ponerEnHora() {
+        const uid = activo ? uidSesion() : null;
+        const t = uid ? await token() : null;
+        if (!t) return false;
+        try {
+            const sale = Date.now();
+            const r = await pedir(`${BD}/reloj/${uid}.json?auth=${encodeURIComponent(t)}`, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ '.sv': 'timestamp' })
+            });
+            const llega = Date.now();
+            const hora = r.ok ? await r.json() : null;
+            if (typeof hora !== 'number') return false;
+
+            // La nube la puso a mitad de camino, entre que salió y que volvió
+            desfase = Math.round(hora - (sale + llega) / 2);
+            try { localStorage.setItem(CLAVE_RELOJ, String(desfase)); } catch (e) { /* solo dura esta visita */ }
+            return true;
+        } catch (e) {
+            return false;
+        }
+    }
+
     /* ---------------- LECTURA EN VIVO ---------------- */
 
     /**
@@ -494,6 +541,7 @@ const Sync = (() => {
         activo,
         entrar, salir, porQueNoEntro, haySesion, correoSesion, uidSesion, rolSesion, token,
         escuchar, leer, guardar, parchear, agregar, todoONada, reclamar, enviar,
+        ahora, ponerEnHora,
         ramaViva, desdeUltimoContacto, fallo
     };
 })();

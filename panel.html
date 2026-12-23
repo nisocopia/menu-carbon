@@ -9,10 +9,10 @@
     <meta name="referrer" content="no-referrer">
     <title>Panel del Gerente</title>
 
-    <link rel="stylesheet" href="css/fuentes.css?v=202612011609">
-    <link rel="stylesheet" href="css/iconos.css?v=202612011609">
-    <link rel="stylesheet" href="css/style.css?v=202612011609">
-    <link rel="stylesheet" href="css/panel.css?v=202612011609">
+    <link rel="stylesheet" href="css/fuentes.css?v=202612230421">
+    <link rel="stylesheet" href="css/iconos.css?v=202612230421">
+    <link rel="stylesheet" href="css/style.css?v=202612230421">
+    <link rel="stylesheet" href="css/panel.css?v=202612230421">
 </head>
 
 <body class="panel-body">
@@ -55,6 +55,7 @@
         <nav class="panel-tabs">
             <button class="tab activo" data-tab="hoy"><i class="fas fa-bell-concierge"></i> Pedidos</button>
             <button class="tab" data-tab="menu"><i class="fas fa-pen-to-square"></i> Menú</button>
+            <button class="tab" data-tab="carta"><i class="fas fa-chair"></i> Mesas y platos</button>
             <button class="tab" data-tab="numeros"><i class="fas fa-chart-simple"></i> Números</button>
             <button class="tab" data-tab="platos"><i class="fas fa-clipboard-list"></i> Contabilidad</button>
             <button class="tab" data-tab="gastos"><i class="fas fa-bag-shopping"></i> Gastos</button>
@@ -101,7 +102,44 @@
                  dueño se quedaba sin forma de volver atrás. -->
             <div class="bloque">
                 <button class="btn-texto peligro" id="btn-reset">Deshacer todos mis cambios</button>
+                <p class="stock-todos" id="como-reset"></p>
             </div>
+        </section>
+
+        <!-- ===== MESAS Y PLATOS =====
+             Solo el gerente. Aquí se crea, se cambia y se desactiva lo que
+             el local tiene. Lo de cada día —el precio, el agotado, cuánto
+             hay— sigue en Menú, donde también entra el asador. -->
+        <section class="panel-vista" id="vista-carta">
+            <div class="bloque">
+                <div class="bloque-head">
+                    <h2><i class="fas fa-chair"></i> Mesas</h2>
+                    <button class="btn-ficha fuerte" id="btn-nueva-mesa"><i class="fas fa-plus"></i> Agregar mesa</button>
+                </div>
+                <p class="ayuda">
+                    Toca una mesa para cambiarle el nombre o desactivarla. Los cambios llegan en
+                    unos segundos a la comanda, a la pantalla del que sirve y a la carta del
+                    cliente. <b>Desactivar no borra</b>: si tiene una cuenta abierta, el mesero la
+                    sigue viendo hasta que se cobre.
+                </p>
+                <div id="mesa-form"></div>
+                <p class="carta-aviso" id="aviso-mesas" aria-live="polite"></p>
+                <div class="mesas-fichas" id="mesas-lista"></div>
+            </div>
+
+            <div class="bloque" id="bloque-plato">
+                <div class="bloque-head">
+                    <h2><i class="fas fa-utensils"></i> Platos</h2>
+                    <button class="btn-ficha fuerte" id="btn-nuevo-plato"><i class="fas fa-plus"></i> Agregar plato</button>
+                </div>
+                <p class="ayuda">
+                    Un plato nuevo sale en unos segundos en la comanda y en la carta del cliente.
+                    <b>Desactivar no borra</b>: deja de salir para pedidos nuevos, y las mesas que
+                    ya lo pidieron lo conservan.
+                </p>
+                <div id="plato-form"></div>
+            </div>
+            <div id="platos-lista"></div>
         </section>
 
         <!-- ===== NÚMEROS ===== -->
@@ -275,12 +313,12 @@
 
     </div>
 
-    <script src="js/menu-data.js?v=202612011609"></script>
-    <script src="js/sync.js?v=202612011609"></script>
-    <script src="js/store.js?v=202612011609"></script>
-    <script src="js/servicio.js?v=202612011609"></script>
-    <script src="js/panel.js?v=202612011609"></script>
-    <script src="js/pwa.js?v=202612011609"></script>
+    <script src="js/menu-data.js?v=202612230421"></script>
+    <script src="js/sync.js?v=202612230421"></script>
+    <script src="js/store.js?v=202612230421"></script>
+    <script src="js/servicio.js?v=202612230421"></script>
+    <script src="js/panel.js?v=202612230421"></script>
+    <script src="js/pwa.js?v=202612230421"></script>
 
 </body>
 

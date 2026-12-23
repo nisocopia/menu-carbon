@@ -1649,6 +1649,8 @@ footer {
     cursor: pointer;
 }
 
+/* Una mesa con nombre necesita más ancho que un número */
+.mesa-btn.nombre { grid-column: span 2; aspect-ratio: auto; min-height: 58px; font-size: 1.05rem; padding: 6px 10px; overflow-wrap: anywhere; }
 .mesa-btn:active {
     background: #FFC107;
     border-color: #FFC107;

@@ -630,8 +630,13 @@ function avisoRechazadas(cuantas, quien) {
         </span>`;
 }
 
-/** Hace cuántos minutos entró el pedido. */
-const minutosDe = c => Math.floor((Date.now() - c.creado) / 60000);
+/** Hace cuántos minutos llegó el pedido, con la hora de la nube. */
+const minutosDe = c => Math.max(0, Math.floor((Servicio.ahora() - Servicio.llegada(c)) / 60000));
+
+const horaDe = ts => new Date(ts).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
+
+const esc = t => String(t == null ? '' : t)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 function pintar() {
     pintarRed();
@@ -797,7 +802,8 @@ function guardarPorSacar(abierto) {
 
 function tarjeta(c, turno) {
     const min  = minutosDe(c);
-    const hora = new Date(c.creado).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
+    const hora = horaDe(Servicio.llegada(c));
+    const ediciones = Servicio.edicionesDe(c, ESTACION);
 
     // El color avisa sin que nadie tenga que mirar el reloj
     const urgencia = min >= 25 ? 'roja' : min >= 15 ? 'ambar' : '';
@@ -809,7 +815,7 @@ function tarjeta(c, turno) {
     const escalon = turno >= 1 ? 'turno-' + Math.min(turno, 4) : '';
 
     // Para llevar, el nombre manda: es lo que se grita al entregar
-    const quien = c.mesa ? 'Mesa ' + c.mesa
+    const quien = c.mesa ? esc(Store.nombreMesa(c.mesa))
                 : c.nombre ? c.nombre
                 : 'LLEVAR';
 
@@ -839,6 +845,8 @@ function tarjeta(c, turno) {
             ${!c.mesa && c.nombre ? `<b class="ticket-nombre">${c.nombre}</b>` : ''}
         </div>
 
+        ${editadoHtml(ediciones)}
+
         ${ESTACION === 'cocina' && c.cubiertos
             ? `<div class="ticket-cubiertos">
                    <i class="fas fa-utensils"></i> ${c.cubiertos} cubierto${c.cubiertos > 1 ? 's' : ''}
@@ -847,13 +855,36 @@ function tarjeta(c, turno) {
         ${ESTACION === 'cocina' ? menestraHtml(c) : ''}
 
         <ul class="ticket-items">
-            ${itemsDeLaVista(c).map(it => itemHtml(it, c)).join('')}
+            ${itemsDeLaVista(c, ediciones).map(it => itemHtml(it, c)).join('')}
         </ul>
 
         ${c.nota ? `<div class="ticket-nota"><i class="fas fa-note-sticky"></i> ${c.nota}</div>` : ''}
 
         ${PUEDE ? botonDe(c) : ''}
     </article>`;
+}
+
+/**
+ * LO QUE SE CORRIGIÓ, cuándo y qué: "Chuleta → Pollo Asado".
+ *
+ * Mientras corren los minutos de cambio total la tanda apenas está
+ * llegando, y basta con que vuelva a sonar. Después ya la leyó y puede
+ * que la esté haciendo: un cambio callado es un plato mal hecho. Va
+ * arriba, en la tanda, y otra vez en el renglón del plato que cambió.
+ *
+ * Sale de lo guardado en la nube, no de lo que esta pantalla vio pasar:
+ * recargar, o abrirla en otro aparato, no la borra.
+ */
+function editadoHtml(ediciones) {
+    if (!ediciones.length) return '';
+    return `
+        <div class="ticket-editado">
+            ${ediciones.slice().reverse().map(e => `
+                <div class="ted-vez">
+                    <b><i class="fas fa-pen"></i> EDITADO ${horaDe(e.cuando)}</b>
+                    ${e.cambios.map(x => `<span>${x.veces > 1 ? x.veces + ' × ' : ''}${esc(x.texto)}</span>`).join('')}
+                </div>`).join('')}
+        </div>`;
 }
 
 /**
@@ -1036,26 +1067,30 @@ function detallesDe(it) {
  * juntan por lo que SE VE, no por lo que trae el ítem: si en pantalla
  * no hay nada que las distinga, no pueden ser dos líneas. Lo que sí
  * cambia el trabajo —el término, las carnes de un mixto, si va para
- * llevar— sí se ve, así que sigue separando.
+ * llevar, que lo hayan corregido— sí se ve, así que sigue separando.
  *
- * En la cocina no se juntan: ahí cada unidad es una casilla que se
- * marca, y las casillas van pegadas a su ítem.
+ * En la cocina también: cada unidad es una casilla, y las de los platos
+ * iguales van numeradas y seguidas, "2 de 3". `uids` son los platos que
+ * hay detrás de cada renglón.
  */
-function juntarIguales(items) {
-    const filas = new Map();
+function juntarIguales(items, ediciones) {
+    const cambio = {};       // uid -> lo último que se le cambió
+    ediciones.forEach(e => e.cambios.forEach(x => x.uids.forEach(uid => { cambio[uid] = x.corto; })));
 
+    const filas = new Map();
     items.forEach(it => {
-        const seVe = JSON.stringify([Servicio.nombreDeItem(it), !!it.llevar, detallesDe(it)]);
+        const editado = cambio[it.uid] || '';
+        const seVe = JSON.stringify([Servicio.nombreDeItem(it), !!it.llevar, detallesDe(it), editado]);
         const ya = filas.get(seVe);
-        if (ya) ya.cantidad += it.cantidad;
-        else filas.set(seVe, { ...it });
+        if (ya) { ya.cantidad += it.cantidad; ya.uids.push(it.uid); }
+        else filas.set(seVe, { ...it, editado, uids: [it.uid] });
     });
 
     return [...filas.values()];
 }
 
-const itemsDeLaVista = c =>
-    ESTACION === 'asador' ? juntarIguales(c.items) : c.items;
+const itemsDeLaVista = (c, ediciones) =>
+    juntarIguales(c.items, ediciones || Servicio.edicionesDe(c, ESTACION));
 
 /**
  * En la parrilla, una línea por ítem con su cantidad delante.
@@ -1069,7 +1104,8 @@ function itemHtml(it, c) {
     const detalles = detallesDe(it);
     const cola = `
         ${it.llevar ? '<span class="ti-llevar">🥡 llevar</span>' : ''}
-        ${detalles.length ? `<span class="ti-det">${detalles.join(' · ')}</span>` : ''}`;
+        ${detalles.length ? `<span class="ti-det">${detalles.join(' · ')}</span>` : ''}
+        ${it.editado ? `<span class="ti-editado"><b>EDITADO</b> ${esc(it.editado)}</span>` : ''}`;
 
     if (ESTACION !== 'cocina' || !PUEDE) {
         return `
@@ -1079,7 +1115,7 @@ function itemHtml(it, c) {
         </li>`;
     }
 
-    const listas = Servicio.listasDe(c, it.uid);
+    const listas = Servicio.listasDe(c, it.uids);
 
     /* Cada unidad se marca sola. Tocar la número 3 marca de la 1 a la 3
        y destocarla las deja en 2: así seguir el orden natural —de
@@ -1089,7 +1125,7 @@ function itemHtml(it, c) {
         const hecha = i < listas;
         return `
         <li class="ticket-item tarea ${hecha ? 'hecha' : ''} ${it.llevar ? 'llevar' : ''}"
-            data-tarea="${c.id}" data-uid="${it.uid}" data-n="${hecha ? i : i + 1}">
+            data-tarea="${c.id}" data-uids="${it.uids.join(' ')}" data-n="${hecha ? i : i + 1}">
             <span class="ti-caja">${hecha ? '<i class="fas fa-check"></i>' : ''}</span>
             <span class="ti-nom">
                 ${Servicio.nombreDeItem(it)}${it.cantidad > 1 ? ` <em class="ti-de">${i + 1} de ${it.cantidad}</em>` : ''}
@@ -1172,7 +1208,7 @@ function soltarSostener() {
 
 function marcarTarea(li) {
     if (!PUEDE) return;
-    Servicio.marcarListo(li.dataset.tarea, li.dataset.uid, Number(li.dataset.n));
+    Servicio.marcarListo(li.dataset.tarea, li.dataset.uids.split(' '), Number(li.dataset.n));
 }
 
 function accion(id) {

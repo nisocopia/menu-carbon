@@ -43,8 +43,8 @@ El resto (carrito, comanda, panel, juegos, tracker) se adapta solo.
 ### El sitio no depende de nadie
 
 La fuente y los iconos se sirven desde el propio sitio, no desde Google ni
-Cloudflare. Font Awesome completo son ~250 KB; recortado a los 34 iconos que
-este menú usa son 6.9 KB. Ver la primera pantalla del menú cuesta **119 KB**,
+Cloudflare. Font Awesome completo son ~250 KB; recortado a los 66 iconos que
+usa el sitio son unos 8 KB. Ver la primera pantalla del menú cuesta **119 KB**,
 y las fotos bajan solas a medida que el comensal hace scroll.
 
 Si algún día agregas un icono nuevo, hay que volver a generar el recorte —
@@ -77,7 +77,7 @@ orillas, que es justo lo que se cortaba antes.
 | `comanda.html` | **Tomar pedido y cobrar.** El celular del mesero. |
 | `parrilla.html` | Lo que ve el asador: solo proteínas. |
 | `cocina.html` | Lo que ve la cocina: el pedido entero y los cubiertos. |
-| `servir.html` | Las once mesas de un vistazo: cuántos cubiertos y en qué orden. |
+| `servir.html` | Todas las mesas de un vistazo: cuántos cubiertos y en qué orden. |
 | `panel.html` | Panel privado del dueño. |
 | `js/menu-data.js` | **Lo único que se edita por restaurante.** |
 | `js/servicio.js` | El sistema de comandas: mesas, tandas, códigos, cuenta. |
@@ -98,6 +98,7 @@ orillas, que es justo lo que se cortaba antes.
 | `firebase-rules.json` | **Quién puede tocar qué.** La seguridad de verdad. |
 | `scripts/probar.js` | Comprobaciones antes de subir. `node scripts/probar.js` |
 | `scripts/reglas.js` | Ejecuta `firebase-rules.json` como Firebase, para que las pruebas usen las reglas de verdad. |
+| `scripts/poner-limites.js` | Pone en las reglas los minutos de cambio total y las tandas protegidas que dice `js/menu-data.js`. |
 
 ---
 
@@ -442,7 +443,8 @@ cuenta **por producto, no por plato**: del mismo pollo salen el asado, el
 apanado, el junior y la porción. Puesto plato por plato, cuatro números de 12
 dejarían vender 48 pollos que no existen.
 
-Un plato que comparte producto lo dice con `usa` en `menu-data.js`. El que no
+Un plato que comparte producto lo dice con `usa` en `menu-data.js`, o en **Proteína
+o plato base** si se creó desde el panel. El que no
 dice nada **es su propio producto**, así que se le puede poner número a
 cualquier cosa de la carta sin declarar nada. Los mixtos no lo llevan: sus
 carnes se escogen al tomar el pedido, así que descuentan de lo que el mesero
@@ -465,6 +467,17 @@ Tres razones, y las tres importan:
 **El número de ayer no vale hoy.** Si no se vuelve a poner, el stock vence y
 todo se vende sin límite. Al revés, el local abriría un jueves sin poder
 vender pollo porque el domingo se acabó, y nadie entendería por qué.
+
+**Se guarda a la primera.** Con Enter, con el botón **Guardar** o al pasar a otra
+casilla, y al lado dice cómo va: *Sin guardar*, *Guardando…*, *Guardado* o por qué
+no se pudo. Si la señal se corta, lo sigue intentando solo; lo que se acaba de
+escribir no lo pisa un número viejo que llegue tarde de la nube.
+
+> Antes había que ponerlo varias veces, y la causa era una: cada número guardado
+> volvía a dibujar la lista entera. Al pasar del pollo a la carne eso ocurría
+> justo antes de entrar en la casilla nueva, que dejaba de existir con el dedo
+> encima. De cuatro números seguidos se guardaban dos. Ahora la lista se dibuja
+> una vez y solo cambia lo que cambió.
 
 **Son dos candados independientes**, que es lo que hacía falta:
 
@@ -632,11 +645,13 @@ el asador saca la proteína igual. El mesero la ve en sus tandas enviadas y el
 gerente en la pestaña Pedidos. La cuenta y la de cada plato viajan con la
 tanda: a la cocina, al cambiar de mesa, al pasar a llevar.
 
-**Corregir.** En el minuto de gracia, al guardar, la pregunta vuelve a salir
-con lo que la tanda ya tenía: se confirma de un toque o se cambia. Es la única
-forma de cambiar la cuenta, porque no está en ningún plato. Pasado el minuto,
-lo que ya está en marcha conserva lo suyo —su cuenta también— y no se toca; lo
-que se agrega para cocinar sale como tanda nueva y se pregunta solo.
+**Corregir.** Mientras la tanda se puede cambiar entera (ver *Hasta cuándo se
+puede corregir*), al guardar vuelve a salir la pregunta con lo que ya tenía: se
+confirma de un toque o se cambia. Después, mientras siga en la parrilla, la
+menestra se cambia igual, porque es un acompañante y al asador no le mueve nada:
+la de la mesa con el renglón **Menestra de la mesa → Cambiar**, y la de un plato
+para llevar en su propia hoja. Cuando la tanda ya salió, no se toca. Lo que se
+agrega para cocinar sale como tanda nueva y se pregunta solo.
 
 **Si otro celular se lleva un plato** mientras se escribía el pedido, la cuenta
 se hizo contándolo y queda una de más. No se adivina cuál quitar: el aviso de lo
@@ -740,7 +755,7 @@ vuelva a crecer sin que nadie se dé cuenta.
 | **Parrilla** | Solo proteínas. El término y el "para llevar". Nada de guarniciones: no cambian nada en la parrilla. |
 | **Cocina** | El pedido entero, los cubiertos en grande, de qué es la menestra, cómo se sirve el plato y lo que se le quitó. Esta pantalla también la lee el que sirve. |
 | **Comanda** | Todo, más la cuenta. |
-| **Servir** | Las once mesas, los cubiertos de cada una y el turno. No escribe en la nube; marca en azul y verde lo que ya entregó, y esa marca no sale de su celular. |
+| **Servir** | Todas las mesas, los cubiertos de cada una y el turno. No escribe en la nube; marca en azul y verde lo que ya entregó, y esa marca no sale de su celular. |
 
 ### La pantalla del que sirve
 
@@ -748,7 +763,7 @@ El que pone los cubiertos y lleva los platos se había quedado fuera: la
 pantalla de la cocina le queda a tres metros y es un celular, no se lee.
 
 Su pantalla es la única que **no manda un solo dato a la nube** — lleva las
-manos ocupadas y el pedido no es suyo. Ve las once mesas, los cubiertos de
+manos ocupadas y el pedido no es suyo. Ve todas las mesas, los cubiertos de
 cada una, y un **turno** en la esquina: el orden en que se fueron ocupando.
 
 Ese turno reemplaza a marcar los cubiertos uno por uno. Si va por el ⑧, del
@@ -878,14 +893,53 @@ el precio desde el panel el día que suban.
 
 ### Hasta cuándo se puede corregir
 
-Al enviar una tanda arranca **un minuto de gracia**. Durante ese minuto
-se puede cambiar todo: era chuleta, no pollo. La pantalla muestra la
-cuenta regresiva.
+El pedido le aparece al asador **en cuanto el mesero toca Enviar**. Corregirlo es
+otra cosa, y depende de esto, en este orden:
 
-Pasado el minuto, la carne ya está en la parrilla. Ahí solo se pueden
-**agregar bebidas y porciones** — lo que no se cocina — y los platos que
-ya estaban se ven pero no se tocan. Las porciones de proteína cuentan
-como proteína: también se bloquean.
+| Cómo está la tanda | Qué se le puede cambiar | Qué dice la pantalla |
+|---|---|---|
+| Lleva menos de **3 minutos** enviada | Todo: era chuleta, no pollo | *Editable completo – quedan 2:53* |
+| Va de la posición **5** en adelante en la cola | Todo, aunque hayan pasado los 3 minutos | *Editable completo – posición 5 en cola* |
+| Va entre las **4 primeras** | Solo los acompañantes: la menestra, "sin arroz", "solo patacones y ensalada" | *Solo acompañantes – en preparación* |
+| El asador ya la sacó, o la cocina la entregó | De los platos, nada | *Solo bebidas y porciones – ya salió de la parrilla* |
+
+**Las bebidas y las porciones** —lo que no se cocina— se agregan y se cambian
+hasta que se paga, esté como esté la tanda. Las porciones de proteína no: cuentan
+como proteína. El término de la carne, las carnes del mixto y "para llevar" se
+bloquean junto con la proteína, porque también le cambian el trabajo al asador.
+
+**La cola es una sola para todo el local**, no una por mesa: las tandas que el
+asador tiene por sacar, en el orden en que llegaron, con los mismos números que
+él ve en su pantalla. Una tanda sale de la cola cuando él mantiene **Ya lo
+saqué**, cuando la cocina la entrega o cuando se anula, y las de atrás suben un
+puesto. La que pasa de la quinta posición a la cuarta **se bloquea sola**, aunque
+el mesero la tenga abierta corrigiéndola: la pantalla se lo dice y le devuelve
+los platos a como estaban. Un pedido sin nada de parrilla no ocupa puesto: tiene
+los 3 minutos y después, solo acompañantes.
+
+**Quien decide es la nube, no el celular.** La hora es la del servidor, así que da
+igual que un teléfono esté atrasado. Y la posición se vuelve a comprobar en el
+instante de guardar: si justo salió una tanda y esta pasó a la cuarta, el cambio
+de proteína se rechaza, aunque alguien se salte la pantalla. Por eso corregir
+platos necesita señal. Sin ella no se guarda, se dice, y lo escrito se queda ahí
+para volver a intentarlo.
+
+**La etiqueta EDITADO.** Lo que se cambia después de los 3 minutos sale marcado en
+la parrilla y en la cocina, en la tarjeta y en el plato, con lo que era y lo que
+es ahora: `EDITADO 07:30 p. m. Chuleta → Pollo Asado`. Dentro de los 3 minutos no
+lleva etiqueta. Todo queda guardado en la comanda —cuándo, quién y qué cambió—,
+así que no se pierde al recargar.
+
+**Los dos números se cambian en un solo sitio**: `minutosCambioTotal` y
+`colaProtegida`, en `js/menu-data.js`. Las reglas de Firebase no pueden leer ese
+archivo y los llevan dentro, así que después de cambiarlos hay que ponerlos ahí y
+publicar las reglas:
+
+```bash
+node scripts/poner-limites.js
+```
+
+Si se olvida, `scripts/probar.js` falla y lo dice.
 
 **Anular** se puede hasta que alguien la haya tocado. Si el asador ya
 marcó "Ya lo saqué" o la cocina ya marcó ENTREGADO, no se anula y en el
@@ -918,7 +972,7 @@ tener papel. Solo se ofrecen las mesas libres.
 
 | Toca | Pasa |
 |---|---|
-| **Asador: "Ya lo saqué"** | Hay que **mantener apretado 2 segundos**, con una barra que avanza. Limpia **solo su** tarjeta, y queda plegada abajo por si preguntan. La cocina todavía tiene que emplatar y servir. |
+| **Asador: "Ya lo saqué"** | Hay que **mantener apretado un segundo**, con una barra que avanza. Limpia **solo su** tarjeta, y queda plegada abajo por si preguntan. La cocina todavía tiene que emplatar y servir. |
 | **Cocina: marca cada plato** | Cada unidad es una casilla. `4 Chuletas` son cuatro renglones, no "4x Chuleta". |
 | **Cocina: ENTREGADO** | **No se enciende hasta que todo esté marcado.** Después, el plato salió: desaparece de **las dos** pantallas y queda plegado abajo. |
 
@@ -1282,8 +1336,8 @@ Nada se para. Cada celular guarda lo suyo y lo reenvía solo cuando vuelve la
 señal. Pero como eso puede tardar, el sistema lo dice sin rodeos:
 
 - Arriba a la derecha aparece en rojo **"N sin enviar"**, parpadeando
-- El aviso al mandar una comanda cambia a **"anotado — SIN RED, la cocina
-  todavía no lo ve"**
+- El aviso al mandar una comanda empieza en **"enviando…"** y termina en
+  **"enviado"** o en **"anotado — SIN RED, la cocina todavía no lo ve"**
 
 Nunca dice "enviado" cuando no salió. Si el rojo no se apaga, hay que ir a
 decirlo a mano o sacar el cuaderno.
@@ -1312,12 +1366,14 @@ Se entra en `panel.html` con la cuenta del dueño.
   segundo lugar donde cambiarlo solo serviría para que los dos digan cosas
   distintas.
 - **Menú** — cambiar precios y nombres, marcar **Agotado** de un toque,
-  destacar el plato estrella. Los cambios se aplican al instante en todos los
-  celulares.
+  destacar el plato estrella, y poner **lo que hay hoy**. Los cambios se aplican al
+  instante en todos los celulares.
+- **Mesas y platos** — crear, cambiar y desactivar mesas y platos. Está explicado
+  aquí abajo.
 - **Números** — mesas atendidas, vendido, **ticket por mesa** y tandas. Más el
   dato que más vale: **qué platos mira mucha gente pero nadie pide** (casi
   siempre les falta foto).
-- **Local** — nombre, horario, dirección, WhatsApp, mesas, clave.
+- **Local** — nombre, horario, dirección, WhatsApp.
 
 El ticket se mide **por mesa, no por tanda**. Una mesa que pidió tres veces es
 un cliente que gastó una vez, no tres clientes chicos: medirlo por tanda hacía
@@ -1326,6 +1382,33 @@ parecer que el ticket bajaba justo cuando la gente pedía más.
 **Vaciar el servicio** borra las comandas, las mesas y los cobros de todo
 el local. Hay que escribir `BORRAR` a mano, y **solo lo puede hacer el
 gerente**: las reglas de Firebase se lo niegan a las demás cuentas.
+
+### Mesas y platos
+
+Solo la ve el gerente. Lo de cada día —el precio, el agotado, cuánto hay— sigue en
+**Menú**, donde también entra el asador.
+
+**Las mesas** tienen número o nombre: `12`, `Patio`, `Terraza 2`. No se pueden
+repetir, y "mesa 5", "5" y "MESA 5" cuentan como la misma. Una mesa nueva sale en
+la comanda en unos segundos, sin recargar, y también en la pantalla del que sirve
+y en la carta del cliente. Cambiarle el nombre a una mesa ocupada no toca su
+cuenta.
+
+**Los platos** llevan nombre, precio, categoría, proteína o plato base, quién lo
+prepara, acompañantes y cuánto hay hoy. El precio tiene que ser mayor que 0. Desde
+que se guardan son un plato más: salen en la comanda y en la carta del cliente, y
+siguen las mismas reglas para corregirse. De la menestra se escoge si el plato
+puede llevar lenteja, frejol o las dos; con las dos, se pregunta al tomar el
+pedido.
+
+**Desactivar no es borrar.** Deja de salir para pedidos nuevos y nada más: la mesa
+con la cuenta abierta se sigue viendo hasta que se cobre, y el plato se queda en
+los pedidos que ya lo llevan, con su nombre y su precio. Se vuelve a activar con
+un toque. No hay botón de borrar a propósito.
+
+Dos cosas que no hace: **los mixtos** no se crean desde aquí, porque las carnes
+que se escogen van en `js/menu-data.js`; y la **tarrina** no se le cobra a un plato
+nuevo, salvo en las categorías donde la llevan todos, como los juniors.
 
 ### Para dejar los cambios fijos
 
@@ -1344,8 +1427,10 @@ permanentes.
 > local con el menú funcionando y las comandas muertas. `scripts/probar.js`
 > compara el archivo generado contra el original plato por plato.
 
-**Deshacer todos mis cambios** devuelve precios y agotados a como estaban
-en el archivo. Está siempre disponible, con nube o sin ella.
+**Deshacer todos mis cambios** devuelve precios, nombres, acompañantes y agotados a
+como estaban en el archivo —o a como se creó el plato, si es nuevo—. Las mesas, los
+platos agregados y los desactivados se quedan como están. Está siempre disponible,
+con nube o sin ella.
 
 ---
 
@@ -1391,9 +1476,10 @@ dispositivo trabaja sobre su propia copia.
 ## Antes de subir cambios
 
 > **Si cambiaste `firebase-rules.json`, publica las reglas PRIMERO** y sube el
-> código después. Con el código nuevo y las reglas viejas, los pedidos con QR y
-> a domicilio rebotan. Con las reglas nuevas y algún celular con la página
-> vieja, ese celular no puede pedir y se le dice que llame al mesero.
+> código después, con el local cerrado. Con el código nuevo y las reglas viejas,
+> los pedidos salen pero **ninguna corrección de platos se guarda**. Con las reglas
+> nuevas y algún celular con la página vieja pasa lo mismo en ese celular: manda
+> pedidos y no puede corregirlos hasta que se recarga.
 
 ```bash
 node scripts/probar.js     # comprueba lo que no se ve mirando la pantalla
