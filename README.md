@@ -90,6 +90,7 @@ orillas, que es justo lo que se cortaba antes.
 | `js/games.js` | Juegos para la espera. |
 | `js/pwa.js` | Registra el ayudante y enciende el botón de instalar. |
 | `js/aviso.js` | Apunta el aparato para recibir avisos con la app cerrada. |
+| `portero/` | El portero: la puerta de los comensales y quien manda los avisos. Corre en Cloudflare. [Su manual](portero/LEEME.md). |
 | `scripts/avisar.js` | Cifra y firma un aviso. Web Push a mano, sin librerías. |
 | `scripts/enviar-aviso.js` | Mandar un aviso a mano, para probar. |
 | `sw.js` | El ayudante: deja instalar las pantallas y guarda lo ya bajado. |
@@ -139,22 +140,32 @@ Lo único que despierta un celular dormido es un aviso que llegue de fuera.
 Eso lo reparte Google y va cifrado y firmado, para que no lo pueda usar
 cualquiera.
 
-### Montarlo (una vez por restaurante)
+Los manda **el portero**, el mismo programa de Cloudflare por el que pasan los
+comensales. Cómo se monta está en [portero/LEEME.md](portero/LEEME.md). Si
+`PUSH.clave` se deja vacío no pasa nada: todo sigue igual que antes, solo que sin
+avisar con el celular guardado.
 
-```bash
-node scripts/generar-clave-push.js
-```
+### Qué le suena a quién
 
-Imprime dos claves. **La pública** se pega en `js/menu-data.js`, en `PUSH`.
-**La privada no va al repositorio**: con ella se puede hacer sonar
-cualquier pantalla del local, así que se guarda donde las contraseñas y
-solo la tiene quien mande los avisos.
+| Pasa esto | Le suena a |
+|---|---|
+| Un pedido nuevo o corregido | la **parrilla**, si lleva algo suyo; la **cocina**, si lleva algo que emplatar |
+| La cocina o la parrilla tocan la campana | el **mesero**, o el que **sirve** |
+| Un comensal pide más, llama o pide la cuenta | el **mesero** |
+| Entra un pedido a domicilio | el **mesero** |
 
-Después hay que **subir las reglas nuevas a Firebase** (`firebase-rules.json`
-trae la rama `avisos`). Sin eso, los aparatos no se pueden apuntar.
+Anular un pedido no avisa: funciona como siempre. Si hay varios esperando se
+juntan en un solo aviso que dice cuántos son, y al abrir la pantalla se quitan.
+Con esa pantalla a la vista ya suena ella, y el aviso sale mudo.
 
-Si `PUSH.clave` se deja vacío no pasa nada: todo sigue igual que antes,
-solo que sin avisar con el celular guardado.
+El celular del mesero avisa **cuando el pedido ya está en la nube**, y no manda el
+texto: dice qué comanda mirar, y el portero la lee con el permiso de ese mesero. Así
+un desconocido no puede hacer sonar la cocina. Lo que escribe un comensal tampoco
+sale en un aviso: solo la mesa y cuántos platos.
+
+**Es una ayuda, no la garantía.** Si un aviso no sale, el pedido ya está en la nube y
+las pantallas abiertas suenan igual. La cocina y la parrilla deberían seguir con su
+pantalla encendida; el aviso es para cuando no lo está.
 
 ### Apuntar un celular
 
@@ -163,23 +174,19 @@ Se abre la pantalla, se entra con la cuenta, y sale un botón amarillo:
 preguntar sola, porque Chrome le contesta que no automáticamente y ese
 "no" ya no se deshace sin ir a los ajustes del sistema.
 
-Cada aparato queda apuntado **bajo el papel de quien entró** (cocina,
-parrilla, mesero). Eso es lo que después permite avisar solo a quien le
-toca.
+**Y en cuanto se acepta, se prueba:** a los diez segundos llega uno. Hay que apagar
+la pantalla y guardarlo; si suena así, funciona. Para repetirlo, se quita y se pone.
 
-### Probar que funciona
+- **iPhone:** solo con la aplicación en la pantalla de inicio (*Compartir → Agregar a
+  inicio*) y abierta desde ese icono. El botón lo dice.
+- **Android que no suena:** *Ajustes → Aplicaciones → Chrome → Batería → Sin
+  restricciones*, y revisar que no esté en *No molestar*.
+- **Un celular apagado o sin internet no recibe nada.** Al volver le llega lo de la
+  última media hora.
 
-```bash
-$env:CLAVE_PUSH    = '...'   # la privada
-$env:CORREO_PUSH   = '...'   # la cuenta del gerente
-$env:CLAVE_GERENTE = '...'
-
-node scripts/enviar-aviso.js --lista    # quién está apuntado
-node scripts/enviar-aviso.js cocina     # mandarle uno
-```
-
-**La prueba de verdad es con la pantalla apagada y el celular en el
-bolsillo.** Si suena así, funciona.
+Cada aparato queda apuntado **bajo el papel de quien entró**. Si en el mismo celular
+entra otra persona, cambia solo; al salir de la cuenta, deja de recibir. El gerente
+recibe lo de la última pantalla que abrió.
 
 ### Por qué está escrito a mano
 
@@ -193,8 +200,8 @@ el estándar Web Push, que el navegador ya trae, el resultado es idéntico,
 no hay nada que configurar en la consola de Firebase y el sitio no crece
 ni un byte.
 
-`scripts/avisar.js` implementa los tres RFC (8188, 8291, 8292) en unas cien
-líneas, y está **comprobado byte por byte contra el ejemplo oficial del RFC
+`portero/sobre.mjs` implementa los tres RFC (8188, 8291, 8292) en unas cien
+líneas (`scripts/avisar.js` es lo mismo para Node), y está **comprobado byte por byte contra el ejemplo oficial del RFC
 8291**. Esa prueba importa más de lo que parece: si el cifrado se desviara
 aunque fuera un byte, Google aceptaría el aviso y contestaría que todo
 bien, pero el celular no lo podría abrir y lo tiraría sin decir nada.
@@ -1580,15 +1587,23 @@ ya están pidiendo, la comanda, la parrilla y la cocina siguen igual.
 **El cliente no ocupa líneas.** La nube gratis aguanta cien conexiones abiertas a la
 vez. Cada carta abierta gastaba tres: con treinta y pico clientes mirando, la cocina
 podía quedarse fuera. Ahora la carta pregunta al abrirse, cada cuarenta segundos y al
-abrir el pedido, y cuelga. Un agotado tarda hasta un minuto en verse en la carta; en la
-comanda, lo de siempre.
+abrir el pedido, y cuelga. Un agotado tarda cosa de un minuto en verse en la carta; en
+la comanda, lo de siempre.
+
+**Nadie gasta la nube a propósito.** La nube gratis tiene un tope de uso al mes, y antes
+cualquiera podía bajarse la carta un millón de veces hasta acabarlo: se apagaban la carta,
+la comanda y la cocina. Ahora la nube no le contesta a nadie sin cuenta. El comensal pasa
+por **el portero** ([portero/LEEME.md](portero/LEEME.md)), que le pregunta a la nube una vez
+cada quince segundos aunque haya mil mirando, y frena al que insiste. Si alguien ataca al
+portero, los comensales piden al mesero hasta que se reinicia la cuenta del día, y los
+celulares guardados se quedan sin avisos; **el local no pasa por ahí y sigue igual**.
 
 **Un celular del local perdido no borra la noche.** Las cuentas de las mesas, los
 cobros y los fiados se escriben de uno en uno. Solo el gerente vacía. Un cobro hecho
 no se borra ni se rebaja desde la cuenta del mesero.
 
-**Las reglas tienen un límite:** la carta es pública y la nube gratis tiene un tope de uso al
-mes. Mira de vez en cuando *Realtime Database → Uso* en la consola, y ten el cuaderno a mano.
+**Lo que queda:** nada es imposible de tumbar. Mira de vez en cuando *Realtime Database →
+Uso* en la consola de Firebase, y ten el cuaderno a mano.
 
 **Si se pierde un celular del local**, en la consola de Firebase, *Authentication →
 Users*, los tres puntos de esa cuenta → **Inhabilitar cuenta**. En menos de una hora
@@ -1598,9 +1613,10 @@ ese celular deja de poder escribir. Después se le pone otra clave y se vuelve a
 
 ## Antes de subir cambios
 
-> **Al publicar los cupos (diciembre de 2026) el orden es al revés:** primero la
-> página y después las reglas, con el local cerrado. La página nueva funciona con las
-> reglas de antes; la de antes no puede mandar pedidos con QR con las reglas nuevas.
+> **Al publicar los cupos y el portero (diciembre de 2026) el orden es al revés:**
+> primero la página y después las reglas, con el local cerrado. La página nueva funciona
+> con las reglas de antes; la de antes no puede ver los agotados ni mandar pedidos con QR
+> con las reglas nuevas.
 
 > **Si cambiaste `firebase-rules.json`, publica las reglas PRIMERO** y sube el
 > código después, con el local cerrado. Con el código nuevo y las reglas viejas,

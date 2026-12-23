@@ -711,6 +711,24 @@ Haz de cliente con mala idea, desde un celular sin cuenta.
       carta del cliente, antes de un minuto —o al momento si abre su pedido—
 - [ ] En el celular del cliente, toca los juegos mientras espera: abren y cierran
 
+## 23. Que suene guardado
+
+En cada celular del local, con su cuenta: el botón amarillo **Avisarme aunque esté
+guardado** → **Permitir** → **apaga la pantalla enseguida**.
+
+- [ ] A los diez segundos suena uno de prueba en ese celular, y en ningún otro
+- [ ] **Parrilla y cocina guardadas.** El mesero manda 2 costillas y una sopa a la mesa 5:
+      a la parrilla le suena *Mesa 5 · 2 Costilla*, y a la cocina todo
+- [ ] Manda otro sin tocar el primero: un solo aviso con los dos
+- [ ] Tócalo: abre su pantalla con los pedidos, y el aviso se quita
+- [ ] Un pedido de solo bebidas no le suena a nadie
+- [ ] Cambia un plato: suena *Cambió · Mesa 5*, con lo que cambió
+- [ ] **Anula** un pedido: no suena nada, y se anula como siempre
+- [ ] **Mesero guardado.** La cocina toca la campana: *Te llaman de la cocina*
+- [ ] Un cliente con su mesa aceptada toca **Pedir la cuenta**: le suena al mesero
+- [ ] Con la cocina **abierta y a la vista** suena ella como siempre, una sola vez
+- [ ] **Salir** de la cuenta en un celular: ya no le llega nada
+
 ---
 
 ## Dejar limpio

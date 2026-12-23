@@ -350,7 +350,7 @@ const Store = (() => {
         if (r.ok) { aplicarMenuRemoto(cambios, '/', true); return { ok: true }; }
 
         const motivo = Sync.fallo() || 'La nube no respondió.';
-        const m = await Sync.leer('menu');              // qué hay de verdad
+        const m = await Sync.leer('menu', true);        // qué hay de verdad
         if (m === undefined) return { ok: false, motivo };
         aplicarMenuRemoto(m, '/', false);
         // Quedarse sin respuesta no es lo mismo que no haber llegado
@@ -513,7 +513,7 @@ const Store = (() => {
      * la nube no tiene: se pregunta qué hay de verdad y se pone eso.
      */
     async function noSePudo(ruta, valor, motivo) {
-        const real = await Sync.leer(ruta);
+        const real = await Sync.leer(ruta, true);
         if (porGuardar().some(g => g.ruta === ruta)) return;    // ya escribió otra cosa
         if (real !== undefined) aplicarAviso(claveDe(ruta), real, dentroDe(ruta), false);
         marcar(ruta, 'error', motivo, valor);
@@ -575,7 +575,7 @@ const Store = (() => {
      */
     async function mandarUno(g) {
         if (g.intentos && claveDe(g.ruta) === K.stock) {
-            const hay = await Sync.leer(g.ruta);
+            const hay = await Sync.leer(g.ruta, true);
             if (hay === undefined) return { ok: false, status: 0 };
             if (hay && hay.puesto > g.cuando) return { ok: true, status: 200, gano: hay };
         }

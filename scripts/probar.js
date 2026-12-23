@@ -1554,7 +1554,7 @@ function ayudante() {
     const abiertasNuevas = [];
 
     const ctx = vm.createContext({
-        console, Promise, URL, Map, Set, Object, RegExp, String, Array,
+        console, Promise, URL, Map, Set, Object, RegExp, String, Array, setTimeout: f => setTimeout(f, 0),
         location: { origin: 'https://nisocopia.github.io' },
         self: {
             addEventListener: (ev, fn) => { oyentes[ev] = fn; },
@@ -1775,6 +1775,369 @@ function probarCifradoDeAvisos() {
         Buffer.from(f.publica, 'base64url').length, 65);
 }
 
+/* ============================================================
+   EL PORTERO  (portero/portero.mjs)
+
+   Corre el archivo que se sube a Cloudflare, tal cual. Lo de alrededor
+   es de mentira: la nube, que contesta con las reglas DEL ARCHIVO, y los
+   buzones de Google, que guardan lo que les llega.
+   ============================================================ */
+
+/** Un portero recién arrancado, con su memoria vacía. */
+let porteros = 0;
+async function porteroDePrueba(datos) {
+    const { crear, comoLaDevuelve } = Reglas;
+    const motor = crear(JSON.parse(fuente('firebase-rules.json')).rules);
+    const A = cuentasDelEquipo();
+    const claves = require('crypto').createECDH('prime256v1'); claves.generateKeys();
+    const b64 = b => Buffer.from(b).toString('base64url');
+    const p = {
+        datos: datos || {}, reloj: A_LAS_7, pedidas: [], buzones: [], caida: false, vencido: '', contestaBuzon: () => 201,
+        env: { BD: 'https://nube', LLAVE_WEB: 'k', ORIGENES: 'https://carta.local', SITIO: 'https://carta.local/', NUBE_CORREO: 'p', NUBE_CLAVE: 'buena',
+               PUSH_PUBLICA: b64(claves.getPublicKey()), PUSH_PRIVADA: b64(claves.getPrivateKey()), ESPERA_PRUEBA: '1' }
+    };
+    const contesta = (status, x) => new Response(status === 204 ? null : typeof x === 'string' ? x : JSON.stringify(x === undefined ? null : x), { status });
+    const quienEs = t => Object.keys(A).map(r => A[r]).find(a => 'tok-' + a.uid === String(t).replace(/~\d+$/, '')) || null;
+
+    const red = async (url, o) => {
+        const u = new URL(url), metodo = (o && o.method) || 'GET';
+        p.pedidas.push(metodo + ' ' + u.host + u.pathname);
+        if (u.host === 'identitytoolkit.googleapis.com') {
+            const { password } = JSON.parse(o.body);
+            return password === 'buena' ? contesta(200, { idToken: p.ultimo = `tok-${A.portero.uid}~${++porteros}`, localId: A.portero.uid, expiresIn: '3600' }) : contesta(400, { error: { message: 'INVALID_PASSWORD' } });
+        }
+        if (u.host !== 'nube') { p.buzones.push({ url, cabeza: o.headers, cuerpo: Buffer.from(o.body) }); return contesta(p.contestaBuzon(url), ''); }
+        if (p.caida) throw new Error('sin red');
+        const token = u.searchParams.get('auth');
+        if (token === p.vencido) return contesta(401, { error: 'Auth token is expired' });
+        const ruta = u.pathname.replace(/^\//, '').replace(/\.json$/, ''), auth = quienEs(token);
+        if (metodo === 'GET') {
+            if (!motor.leer(p.datos, { ruta, auth, ahora: p.reloj }).ok) return contesta(401, { error: 'Permission denied' });
+            const v = ruta.split('/').filter(Boolean).reduce((x, k) => (x && typeof x === 'object' ? x[k] : undefined), p.datos);
+            return contesta(200, JSON.stringify(v === undefined ? null : comoLaDevuelve(v)));
+        }
+        const r = motor.escribir(p.datos, { ruta, valor: metodo === 'DELETE' ? null : JSON.parse(o.body), metodo: metodo === 'DELETE' ? 'PUT' : metodo, auth, ahora: p.reloj });
+        if (r.ok) p.datos = r.base;
+        return r.ok ? contesta(204) : contesta(401, { error: 'Permission denied' });
+    };
+
+    const suyo = (await import(require('url').pathToFileURL(path.join(RAIZ, 'portero', 'portero.mjs')).href + '?n=' + ++porteros)).default;
+    const deVerdad = { fetch: globalThis.fetch, ahora: Date.now };
+
+    /** Una visita. Espera también a lo que el portero deja haciendo después de contestar. */
+    p.visita = async (metodo, ruta, cuerpo, op) => {
+        const pendiente = [];
+        globalThis.fetch = red; Date.now = () => p.reloj;
+        try {
+            const cabeza = Object.assign({ Origin: 'https://carta.local', 'CF-Connecting-IP': '1.1.1.1' }, op || {});
+            if (cabeza.Origin === null) delete cabeza.Origin;
+            const r = await suyo.fetch(new Request('https://portero' + ruta, { method: metodo, headers: cabeza, body: cuerpo === undefined ? undefined : typeof cuerpo === 'string' ? cuerpo : JSON.stringify(cuerpo) }),
+                p.env, { waitUntil: x => pendiente.push(x) });
+            const texto = await r.text();
+            await Promise.all(pendiente);
+            return { status: r.status, dato: JSON.parse(texto), cabeza: r.headers };
+        } finally { globalThis.fetch = deVerdad.fetch; Date.now = deVerdad.ahora; }
+    };
+    p.lee = ruta => p.visita('GET', ruta);
+    p.token = rol => 'tok-' + A[rol].uid;
+    p.cuantas = que => p.pedidas.filter(x => x.includes(que)).length;
+    return p;
+}
+
+/** Un celular apuntado, que sabe abrir los avisos que le llegan. */
+function celularApuntado(rol, n) {
+    const c = require('crypto');
+    const par = c.createECDH('prime256v1'); par.generateKeys();
+    const secreto = c.randomBytes(16);
+    const hmac = (k, d) => c.createHmac('sha256', k).update(d).digest();
+    const url = 'https://fcm.googleapis.com/fcm/send/' + rol + n;
+    return {
+        rol, url, llave: c.createHash('sha256').update(url).digest('hex').slice(0, 24),
+        apunte: { endpoint: url, p256dh: par.getPublicKey().toString('base64url'), auth: secreto.toString('base64url'), rol, correo: '', aparato: 'Android', creado: A_LAS_7 },
+        /** Lo que haría el navegador: con otra clave o un byte cambiado, esto revienta. */
+        abrir(sobre) {
+            const suya = sobre.subarray(21, 21 + sobre[20]), cuerpo = sobre.subarray(21 + sobre[20]);
+            const ikm = hmac(hmac(secreto, par.computeSecret(suya)), Buffer.concat([Buffer.from('WebPush: info\0'), par.getPublicKey(), suya, Buffer.from([1])]));
+            const prk = hmac(sobre.subarray(0, 16), ikm);
+            const llave = hmac(prk, Buffer.from('Content-Encoding: aes128gcm\0\x01')).subarray(0, 16);
+            const nonce = hmac(prk, Buffer.from('Content-Encoding: nonce\0\x01')).subarray(0, 12);
+            const d = c.createDecipheriv('aes-128-gcm', llave, nonce);
+            d.setAuthTag(cuerpo.subarray(-16));
+            const claro = Buffer.concat([d.update(cuerpo.subarray(0, -16)), d.final()]);
+            return JSON.parse(claro.subarray(0, -1).toString('utf8'));
+        }
+    };
+}
+
+async function probarLaPuertaDelPortero() {
+    console.log('\n--- El portero: por dónde se pasa y por dónde no ---');
+    const C = 'Uno'.padEnd(22, 'a'), L = 'Llave'.padEnd(22, 'm'), AHORA = { '.sv': 'timestamp' };
+    const pedido = n => ({
+        ['pedidosqr/' + C + n]: { tipo: 'mesa', mesa: 3, items: [{ platoId: 'p1', nombre: 'Carne', precio: 3.5, cantidad: 1 }], nota: '', creado: AHORA, estado: 'pendiente', cupo: String(n) },
+        ['pases/' + L + n]: { codigo: C + n }, ['cupos/' + n]: { codigo: C + n, cuando: AHORA, llave: L + n }
+    });
+    const base = () => ({ menu: { overrides: { p1: { agotado: true } }, stock: { pollo: { hay: 9, puesto: 1 } } }, stock: { pollo: 4 }, config: { nombre: 'Carbón' },
+                          servicio: { comandas: { c1: { id: 'c1' } } }, contabilidad: { x: 1 } });
+
+    let p = await porteroDePrueba(base());
+    let r = await p.lee('/carta.json');
+    comprobar('da la carta, los datos del local y lo que queda, de un tirón', [r.status, r.dato],
+        [200, { menu: { overrides: { p1: { agotado: true } } }, stock: { pollo: 4 }, config: { nombre: 'Carbón' } }]);
+    comprobar('y solo se la deja usar a la página del local', [r.cabeza.get('Access-Control-Allow-Origin'),
+        (await p.visita('GET', '/carta.json', undefined, { Origin: 'https://otra.com' })).status, (await p.visita('GET', '/carta.json', undefined, { Origin: null })).status], ['https://carta.local', 403, 403]);
+
+    for (let i = 0; i < 300; i++) await p.lee('/carta.json');
+    comprobar('trescientos preguntando a la vez le cuestan a la nube una sola pregunta', p.cuantas('nube/menu'), 1);
+    p.datos.stock.pollo = 0; p.reloj += 16000;
+    comprobar('a los quince segundos ya da lo nuevo', (await p.lee('/carta.json')).dato.stock.pollo, 0);
+    p.caida = true; p.reloj += 60000;
+    comprobar('si la nube no contesta, da la de hace un rato', (await p.lee('/carta.json')).dato.stock.pollo, 0);
+    p.reloj += 20 * 60000;
+    comprobar('la de hace mucho no: dice que no puede, y no cuenta por qué', [(await p.lee('/carta.json')).status, (await p.lee('/carta.json')).dato], [502, { error: 'la nube no contesta' }]);
+    p.caida = false;
+
+    const antes = p.pedidas.length;
+    const cerradas = ['/.json', '/menu.json', '/servicio.json', '/servicio/comandas.json', '/servicio/comandas/c1.json', '/pedidosqr.json', '/pases/' + L + '.json', '/servicio/clientes.json',
+                      '/contabilidad.json', '/avisos.json', '/domicilio/enlaces.json', '/pedidosqr/' + C + '/../../contabilidad.json', '/pedidosqr/' + C + '%2F..%2F..%2Fcontabilidad.json', '/pedidosqr/' + C + '/nota.json', '/cupos/1.json'];
+    const pasaron = [];
+    for (const ruta of cerradas) if ((await p.lee(ruta)).status !== 404) pasaron.push(ruta);
+    comprobar('lo del local no lo da, ni preguntando con trampa, y a la nube ni se lo pregunta', [pasaron, p.pedidas.length - antes], [[], 0]);
+
+    comprobar('un primer pedido entra', [(await p.visita('POST', '/mandar', pedido(7))).status, !!p.datos.pedidosqr[C + 7]], [200, true]);
+    comprobar('y el comensal ve en qué va el suyo', [(await p.lee(`/pedidosqr/${C}7.json`)).dato.estado, (await p.lee(`/pedidosqr/${C}7/estado.json`)).dato], ['pendiente', 'pendiente']);
+    comprobar('lo que las reglas no dejan, el portero tampoco: lo dice igual que la nube', (await p.visita('POST', '/mandar', { ['pedidosqr/' + C + 7]: { estado: 'aceptado' } })).status, 401);
+    const malas = [{ 'servicio/comandas/x': { id: 'x' } }, { menu: null }, { '': null }, { ['pedidosqr/' + C + 7]: null, contabilidad: null }, [], null, 'hola', {},
+                   Object.assign({}, pedido(1), pedido(2), pedido(3)), { ['pases/' + L]: 'x'.repeat(50000) }, { 'avisos/cocina/a': 1 }, { [`pedidosqr/${C}7/resuelto`]: 1 }];
+    const n = p.pedidas.length, entraron = [];
+    for (const x of malas) if ((await p.visita('POST', '/mandar', x === 'hola' ? x : JSON.stringify(x))).status !== 400) entraron.push(x);
+    comprobar('por otros caminos no se escribe, ni enorme ni de mil en mil', [entraron, p.pedidas.length - n], [[], 0]);
+    comprobar('no hay más puertas', [(await p.visita('PUT', '/pedidosqr/' + C + '.json', '1')).status, (await p.visita('DELETE', '/carta.json')).status, (await p.visita('POST', '/carta')).status], [404, 404, 404]);
+
+    // El permiso del portero vence cada hora
+    const entradas = p.cuantas('signInWithPassword');
+    p.vencido = p.ultimo;
+    comprobar('si se le vence el permiso pide otro, y el comensal no se entera', [(await p.lee(`/pedidosqr/${C}7.json`)).status, p.cuantas('signInWithPassword') - entradas], [200, 1]);
+
+    p = await porteroDePrueba(base());
+    p.env.NUBE_CLAVE = 'mala';
+    for (let i = 0; i < 20; i++) r = await p.lee('/carta.json');
+    comprobar('con la clave mal puesta no se queda probándola: Google bloquearía la cuenta', [r.status, p.cuantas('signInWithPassword')], [502, 1]);
+    comprobar('y se ve abriendo /salud, sin decir ninguna clave', (await p.lee('/salud')).dato, { nube: false, uid: null, avisos: true });
+
+    console.log('\n--- El portero: el que insiste se queda fuera, el salón lleno no ---');
+    p = await porteroDePrueba(base());
+    const seguidas = async (cuantas, ip, f) => { const s = {}; for (let i = 0; i < cuantas; i++) { const x = (await f(i, { 'CF-Connecting-IP': ip })).status; s[x] = (s[x] || 0) + 1; } return s; };
+    const mira = (i, op) => p.visita('GET', '/carta.json', undefined, op);
+    comprobar('un robot con la misma dirección se frena; otro que llega, no', [await seguidas(1000, '9.9.9.9', mira), await seguidas(5, '8.8.8.8', mira)], [{ 200: 900, 429: 100 }, { 200: 5 }]);
+    p.reloj += 61000;
+    comprobar('y al minuto puede otra vez', await seguidas(3, '9.9.9.9', mira), { 200: 3 });
+    comprobar('cambiar el final de una dirección IPv6 no engaña a nadie', (await seguidas(1000, '2800:1:2:3:', (i, op) => p.visita('GET', '/carta.json', undefined, { 'CF-Connecting-IP': op['CF-Connecting-IP'] + i.toString(16) + '::1' })))[429], 100);
+    const pide = (i, op) => p.visita('POST', '/mandar', pedido(i % 100), op);
+    comprobar('una sola dirección no se queda con los cien puestos de los que piden por primera vez', [await seguidas(60, '7.7.7.7', pide), Object.keys(p.datos.cupos).length], [{ 200: 40, 429: 20 }, 40]);
+    comprobar('a los demás les quedan', (await pide(50, { 'CF-Connecting-IP': '6.6.6.6' })).status, 200);
+}
+
+async function probarLosAvisosDelPortero() {
+    console.log('\n--- El portero: a quién le suena el celular, y con qué palabras ---');
+    const cel = { cocina: celularApuntado('cocina', 1), parrilla: celularApuntado('parrilla', 1), mesero: celularApuntado('mesero', 1), mesero2: celularApuntado('mesero', 2), servir: celularApuntado('servir', 1) };
+    const avisos = {};
+    Object.values(cel).forEach(c => { (avisos[c.rol] = avisos[c.rol] || {})[c.llave] = c.apunte; });
+    const T = A_LAS_7, C1 = 'Uno'.padEnd(22, 'a'), C2 = 'Dos'.padEnd(22, 'b'), L = 'Llave'.padEnd(22, 'm');
+    const comanda = extra => Object.assign({ id: 'c1', mesa: 5, nombre: '', estado: 'nuevo', creado: T, enviado: T, items: [
+        { platoId: 'p3', nombre: 'Costilla', cantidad: 2, estacion: 'asador' }, { platoId: 'p3', nombre: 'Costilla', cantidad: 1, estacion: 'asador' },
+        { platoId: 's1', nombre: 'Sopa', cantidad: 1, estacion: 'cocina' }, { platoId: 'b1', nombre: 'Jugo', cantidad: 1, estacion: 'barra' }] }, extra);
+    const p = await porteroDePrueba({
+        avisos, menu: { mesas: { 5: { nombre: 'Terraza', clave: 'terraza', activa: true } } },
+        servicio: { comandas: { c1: comanda(), c2: comanda({ id: 'c2', mesa: 2, items: [{ nombre: 'Jugo', cantidad: 1, estacion: 'barra' }] }), c3: comanda({ id: 'c3', mesa: 0, nombre: 'Ana', items: [{ nombre: 'Sopa', cantidad: 1, estacion: 'cocina' }] }),
+                    c4: comanda({ id: 'c4', enviado: T - 3600000 }), c5: comanda({ id: 'c5', estado: 'anulado' }) },
+                    llamadas: { mesero: { cuando: T, de: 'parrilla' } }, sesiones: { S1: { id: 'S1', mesa: 5, abierta: true } } },
+        pedidosqr: { [C1]: { tipo: 'mesa', mesa: 5, mesaFinal: 5, estado: 'aceptado', resuelto: T - 60000, sesion: 'S1' } }, pases: { [L]: { codigo: C1 } }
+    });
+    /** Lo que le llegó a cada uno desde la última vez, ya abierto. */
+    const llego = () => { const r = {}; p.buzones.splice(0).forEach(b => Object.keys(cel).forEach(k => { if (cel[k].url === b.url) r[k] = cel[k].abrir(b.cuerpo); })); return r; };
+    const avisar = (que, rol) => p.visita('POST', '/avisar', Object.assign({ token: p.token(rol || 'mesero') }, que));
+
+    let r = await avisar({ que: 'comanda', id: 'c1' });
+    const cabeza = p.buzones[0].cabeza;
+    let x = llego();
+    comprobar('la parrilla y la cocina, y nadie más', [r.dato, Object.keys(x).sort()], [{ ok: true }, ['cocina', 'parrilla']]);
+    comprobar('a cada una lo suyo, con el nombre de la mesa', [x.parrilla.titulo, x.parrilla.cuerpo, x.cocina.cuerpo], ['Terraza', '3 Costilla', '3 Costilla, 1 Sopa']);
+    comprobar('y al tocarlo abre su pantalla', [x.parrilla.destino, x.cocina.destino, x.parrilla.icono], ['parrilla.html', 'cocina.html', 'img/app/parrilla-192.png']);
+    comprobar('urgente, que es lo que despierta un celular dormido, y sin guardarse más de media hora', [cabeza.Urgency, cabeza.TTL], ['high', '1800']);
+    const [jwt, k] = /^vapid t=([^,]+), k=(.+)$/.exec(cabeza.Authorization).slice(1), [a, b, firma] = jwt.split('.');
+    const pub = Buffer.from(k, 'base64url');
+    comprobar('firmado con la clave del local', [k === p.env.PUSH_PUBLICA, JSON.parse(Buffer.from(b, 'base64url')).aud, require('crypto').createVerify('SHA256').update(a + '.' + b).verify(
+        { key: { kty: 'EC', crv: 'P-256', x: pub.subarray(1, 33).toString('base64url'), y: pub.subarray(33).toString('base64url') }, format: 'jwk', dsaEncoding: 'ieee-p1363' }, Buffer.from(firma, 'base64url'))],
+        [true, 'https://fcm.googleapis.com', true]);
+
+    r = await avisar({ que: 'comanda', id: 'c1' });
+    comprobar('contado dos veces, suena una', [r.dato.repetido, llego()], [true, {}]);
+    await avisar({ que: 'comanda', id: 'c2' });
+    comprobar('un jugo no despierta a nadie', llego(), {});
+    await avisar({ que: 'comanda', id: 'c3' });
+    x = llego();
+    comprobar('lo que no va a la parrilla no la despierta', [Object.keys(x), x.cocina.titulo], [['cocina'], 'Ana · para llevar']);
+    await avisar({ que: 'comanda', id: 'c4' }); await avisar({ que: 'comanda', id: 'c5' }); await avisar({ que: 'comanda', id: 'nada' });
+    comprobar('ni uno de hace una hora, ni uno anulado, ni uno que no existe', llego(), {});
+
+    p.datos.servicio.comandas.c1.ediciones = { e1: { cuando: T, quien: 'x', cambios: [{ plato: 'Costilla', antes: 'completo', ahora: 'sin arroz', donde: 'cocina' }] },
+                                               e2: { cuando: T, quien: 'x', cambios: [{ antes: 'Costilla', ahora: 'Pollo Asado', donde: 'asador' }] } };
+    await avisar({ que: 'comanda', id: 'c1', edicion: 'e1' });
+    x = llego();
+    comprobar('un acompañante cambiado, solo a la cocina', [Object.keys(x), x.cocina.titulo, x.cocina.cuerpo], [['cocina'], 'Cambió · Terraza', 'Costilla: completo → sin arroz']);
+    await avisar({ que: 'comanda', id: 'c1', edicion: 'e2' });
+    x = llego();
+    comprobar('una carne cambiada, a las dos', [Object.keys(x).sort(), x.parrilla.cuerpo], [['cocina', 'parrilla'], 'Costilla → Pollo Asado']);
+
+    r = await avisar({ que: 'llamada', aQuien: 'mesero' }, 'parrilla');
+    x = llego();
+    comprobar('la parrilla llama al mesero: a todos los suyos, y dice quién', [Object.keys(x).sort(), x.mesero.titulo], [['mesero', 'mesero2'], 'Te llaman de la parrilla']);
+
+    comprobar('un desconocido no hace sonar nada', [(await avisar({ que: 'comanda', id: 'c3' }, 'extrano')).status, (await p.visita('POST', '/avisar', { que: 'llamada', aQuien: 'mesero' })).status,
+        (await p.visita('POST', '/avisar', { que: 'llamada', aQuien: 'mesero', token: 'inventado' })).status, (await avisar({ que: 'prueba', rol: 'cocina', aparato: cel.cocina.llave }, 'extrano')).status, p.buzones.length], [401, 400, 401, 401, 0]);
+    comprobar('ni alguien del local por un camino raro', [(await avisar({ que: 'comanda', id: '../../contabilidad' })).status, (await avisar({ que: 'llamada', aQuien: 'cocina' })).status, (await avisar({ que: 'x' })).status], [400, 400, 400]);
+
+    await avisar({ que: 'prueba', rol: 'mesero', aparato: cel.mesero2.llave });
+    comprobar('la prueba va solo al aparato que la pidió', Object.keys(llego()), ['mesero2']);
+
+    // El comensal con su mesa aceptada pide más, y llama
+    const AHORA = { '.sv': 'timestamp' };
+    r = await p.visita('POST', '/mandar', { ['pedidosqr/' + C2]: { tipo: 'mesa', mesa: 5, pase: L, items: [{ platoId: 'p1', nombre: 'VEN A LA CAJA', precio: 3.5, cantidad: 2 }], nota: 'llame al 099', creado: AHORA, estado: 'pendiente' },
+        [`servicio/clientes/${L}/pedido`]: { codigo: C2, cuando: AHORA } });
+    x = llego();
+    comprobar('un comensal pide más: les suena a los meseros, con su mesa', [r.status, Object.keys(x).sort(), x.mesero.titulo, x.mesero.cuerpo], [200, ['mesero', 'mesero2'], 'Terraza quiere pedir más', '2 platos por aceptar.']);
+    comprobar('y nada de lo que escribió él llega a la pantalla del mesero', /CAJA|099/.test(JSON.stringify(x)), false);
+    r = await p.visita('POST', '/mandar', { [`servicio/clientes/${L}/llama`]: { que: 'cuenta', cuando: AHORA } });
+    comprobar('pide la cuenta', [r.status, llego().mesero.titulo], [200, 'Terraza pide la cuenta']);
+    r = await p.visita('POST', '/mandar', { [`servicio/clientes/${L}/llama`]: { que: 'cuenta', cuando: AHORA } });
+    comprobar('insistir antes del minuto lo para la nube, y no suena', [r.status, llego()], [401, {}]);
+
+    /* Un buzón que ya no existe se tira; uno que falla se vuelve a intentar */
+    p.contestaBuzon = url => (url === cel.mesero.url ? 410 : 201);
+    p.datos.servicio.llamadas.servir = { cuando: T, de: 'cocina' }; p.datos.servicio.llamadas.mesero = { cuando: T + 1, de: 'cocina' };
+    await avisar({ que: 'llamada', aQuien: 'mesero' }, 'cocina'); llego();
+    comprobar('el aparato que ya no existe se borra de la lista, y solo ese', Object.keys(p.datos.avisos.mesero), [cel.mesero2.llave]);
+    let veces = 0;
+    p.contestaBuzon = () => (++veces === 1 ? 503 : 201);
+    await avisar({ que: 'llamada', aQuien: 'servir' }, 'cocina');
+    comprobar('si el buzón no contesta a la primera, se insiste una vez', [veces, llego().servir.cuerpo], [2, 'Hacen falta cubiertos.']);
+
+    p.datos.avisos.servir[cel.servir.llave].endpoint = 'https://malo.com/buzon'; p.datos.servicio.llamadas.servir.cuando = T + 2;
+    await avisar({ que: 'llamada', aQuien: 'servir' }, 'cocina');
+    comprobar('y a un buzón que no es de los conocidos no se le manda nada', p.cuantas('malo.com'), 0);
+    p.env.PUSH_PRIVADA = '';
+    comprobar('sin la clave de los avisos, lo demás sigue igual', (await avisar({ que: 'comanda', id: 'c3' })).dato, { ok: false, motivo: 'sin-avisos' });
+
+    const { cifrar } = await import(require('url').pathToFileURL(path.join(RAIZ, 'portero', 'sobre.mjs')).href);
+    const sobre = await cifrar({ p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' },
+        'When I grow up, I want to be a watermelon', { privada: 'yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw', sal: 'DGv6ra1nlYgDCS1FRnbzlw',
+            publica: 'BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8' });
+    comprobar('su sobre coincide con el ejemplo oficial, byte por byte', Buffer.from(sobre).toString('base64url'),
+        'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN');
+}
+
+/** Quién habla con el portero y quién va directo a la nube. */
+async function probarQuienPasaPorElPortero() {
+    console.log('\n--- El comensal pasa por la puerta; el local va directo ---');
+    const red = redDeMentira({ url: 'https://portero/' });
+    const S = red.Sync;
+    await S.leer('carta', false); await S.leer('pedidosqr/x', false); await S.todoONada({ 'cupos/1': { a: 1 } });
+    comprobar('lo que va sin cuenta le habla al portero, en un solo viaje', red.pedidas.map(x => x.metodo + ' ' + x.url),
+        ['GET https://portero/carta.json', 'GET https://portero/pedidosqr/x.json', 'POST https://portero/mandar']);
+    red.pedidas.length = 0;
+    await S.leer('menu', true); await S.enviar('servicio/comandas/c1', { id: 'c1' }, 'PUT'); await S.todoONada({ a: 1 }, true);
+    comprobar('lo del local, a la nube y con su cuenta', red.pedidas.filter(x => !/^https:\/\/nube\/.*auth=uno$/.test(x.url)).length, 0);
+    red.pedidas.length = 0;
+    red.contesta = () => ({ status: 503, texto: '' });
+    let r = null;
+    S.avisar({ que: 'comanda', id: 'c1' }, 4).then(x => { r = x; });
+    await red.pasa(60000);
+    comprobar('avisar insiste unas veces y se rinde: el pedido ya está en la nube', [r, red.pedidas.map(x => x.url)], [false, Array(4).fill('https://portero/avisar')]);
+    red.pedidas.length = 0;
+    red.contesta = () => ({ status: 401, texto: '' });
+    comprobar('si le dicen que no, no insiste', [await S.avisar({ que: 'comanda', id: 'c1' }, 4), red.pedidas.length], [false, 1]);
+
+    const sin = redDeMentira();
+    await sin.Sync.leer('menu', false); await sin.Sync.todoONada({ a: 1 }); await sin.Sync.avisar({ que: 'comanda', id: 'c1' });
+    comprobar('sin portero, todo como antes: directo y sin avisos', [sin.Sync.conPortero, sin.pedidas.map(x => x.metodo + ' ' + x.url)], [false, ['GET https://nube/menu.json', 'PATCH https://nube/.json']]);
+
+    // Lo que del local se leía sin cuenta ahora la lleva: la nube ya no se lo da a cualquiera
+    const sueltas = [];
+    ['comanda', 'servicio', 'store', 'panel', 'estacion', 'servir'].forEach(f => fuente(`js/${f}.js`).split('\n').forEach((l, i) => {
+        if (/(Sync|Red|Nube)\.leer\(\s*('[^']*'|[\w.]+)\s*\)/.test(l)) sueltas.push(f + ':' + (i + 1));
+    }));
+    comprobar('ninguna pantalla del local pregunta sin su cuenta', sueltas, []);
+
+    // Cuándo cuenta el celular del mesero que hay algo nuevo
+    nubeLimpia();
+    const cel = celular('mesero');
+    const contado = [];
+    cel.ctx.Sync.avisar = async (que, veces) => { contado.push([que, veces]); return true; };
+    const id = cel.corre(`Servicio.enviarComanda({ mesa: 4, origen: 'mesero', items: [{ ...Store.findPlato('p5'), platoId: 'p5', cantidad: 1 }] })`).id;
+    await respirar(); await cel.corre('Servicio.vaciarCola()');
+    comprobar('cuando el pedido ya está en la nube, se avisa: una vez, y sin mandar el texto', contado, [[{ que: 'comanda', id, edicion: '' }, 4]]);
+    contado.length = 0;
+    cel.corre(`Servicio.anularComanda('${id}', 'prueba')`);
+    await respirar(); await cel.corre('Servicio.vaciarCola()');
+    comprobar('anular sigue igual que siempre: ni avisa ni cambia', [contado, sacarDeNube(`servicio/comandas/${id}/estado`)], [[], 'anulado']);
+}
+
+/** Lo que tiene que coincidir en varios archivos, o el portero no sirve de nada. */
+function probarElPorteroMontado() {
+    console.log('\n--- El portero, montado entero o sin montar ---');
+    const ctx = vm.createContext({ console });
+    vm.runInContext(fuente('js/menu-data.js'), ctx);
+    const [url, clave, nubeUrl, llaveWeb] = vm.runInContext('[PORTERO.url, PUSH.clave, FIREBASE.databaseURL, FIREBASE.apiKey]', ctx);
+    const w = JSON.parse(fuente('portero/wrangler.json'));
+    comprobar('el portero y la página usan la misma nube', [w.vars.BD, w.vars.LLAVE_WEB], [nubeUrl.replace(/\/$/, ''), llaveWeb]);
+    comprobar('y la misma clave de avisos', w.vars.PUSH_PUBLICA, clave);
+    comprobar('la configuración no lleva ninguna clave secreta', Object.keys(w.vars).filter(k => /CLAVE|PRIVADA|CORREO/.test(k)), []);
+
+    const puesto = !/EL_UID_DEL_PORTERO/.test(fuente('firebase-rules.json'));
+    comprobar('las reglas, la dirección y la clave van juntas (falta correr portero/montar.js)', [/^https:\/\/[a-z0-9.-]+$/.test(url), puesto, clave.length], [true, true, 87]);
+    const sin = ['index', 'comanda', 'cocina', 'parrilla', 'servir', 'panel'].filter(f => !fuente(f + '.html').includes(` ${url || 'https://nada'};`));
+    comprobar('y las seis páginas lo dejan pasar', sin, []);
+    comprobar('la cuenta del portero no es la de nadie del local', Object.values(cuentasDelEquipo()).filter(a => a.uid === uidDelPortero()).length, 1);
+}
+
+/** El apunte de este aparato cuando cambia quién lo usa. */
+async function probarQueElAparatoCambiaDeManos() {
+    console.log('\n--- Un celular que cambia de manos avisa a quien lo lleva ahora ---');
+    const enviado = [], guardado = {};
+    let n = 0, sus = null, rol = 'cocina', cerradas = 0;
+    const registro = {
+        pushManager: {
+            getSubscription: async () => sus,
+            subscribe: async () => (sus = { endpoint: 'https://fcm.googleapis.com/' + ++n, options: {}, toJSON: () => ({ keys: { p256dh: 'a', auth: 'b' } }), unsubscribe: async () => { sus = null; } })
+        },
+        getNotifications: async () => [{ close() { cerradas++; } }]
+    };
+    const ctx = vm.createContext({
+        console, crypto: globalThis.crypto, TextEncoder, Uint8Array, atob, btoa, Date, JSON, Promise, setInterval() {}, setTimeout, window: { PushManager: 1 }, location: { pathname: '/menu-carbon/cocina.html' },
+        PUSH: { clave: 'AAAA' }, Notification: { permission: 'granted' }, navigator: { userAgent: 'Android', serviceWorker: { ready: Promise.resolve(registro) } },
+        document: { addEventListener() {}, getElementById: () => null },
+        localStorage: { getItem: k => guardado[k] || null, setItem: (k, v) => { guardado[k] = v; }, removeItem: k => { delete guardado[k]; } },
+        Sync: { activo: true, rolSesion: () => rol, correoSesion: () => 'x', fallo: () => '', enviar: async (rama, valor) => { enviado.push((valor ? 'pone ' : 'borra ') + rama.split('/')[1]); return { ok: true }; } }
+    });
+    vm.runInContext(fuente('js/aviso.js') + ';globalThis.Aviso = Aviso;', ctx);
+    const A = ctx.Aviso;
+
+    await A.revisar('cocina');
+    comprobar('sin haberlo activado nadie, no se apunta solo', [enviado, A.estado()], [[], 'apagado']);
+    await A.activar('cocina'); await A.revisar('cocina'); await A.revisar('cocina');
+    comprobar('activado, se apunta una vez y no en cada mirada', [enviado.splice(0), A.estado()], [['pone cocina'], 'encendido']);
+    await A.revisar('mesero');
+    comprobar('entra el mesero en ese celular: deja de ser de la cocina', enviado.splice(0), ['pone mesero', 'borra cocina']);
+    await A.soltar();
+    comprobar('al salir de la cuenta ya no recibe nada', [sus, A.estado()], [null, 'apagado']);
+    await A.revisar('mesero');
+    comprobar('y al volver a entrar se apunta solo', [enviado.splice(0), A.estado()], [['pone mesero', 'borra mesero'], 'encendido']);
+    await A.recoger();
+    comprobar('abrir la pantalla recoge los avisos que quedaron', cerradas, 1);
+    await A.apagar(); await A.revisar('mesero');
+    comprobar('apagado a mano, se queda apagado', [enviado, A.estado()], [['borra mesero'], 'apagado']);
+}
+
 async function probarRecepcionDeAvisos() {
     console.log('\n--- El celular siempre enseña lo que le llega ---');
 
@@ -1819,6 +2182,28 @@ async function probarRecepcionDeAvisos() {
        tiene las manos en la plancha no lo ve nadie. */
     comprobar('no se va solo: espera a que alguien lo toque', normal.requireInteraction, true);
     comprobar('y vibra', Array.isArray(normal.vibrate), true);
+
+    /* El que pisa cuenta lo que tapó: si no, seis mesas parecerían una */
+    const puestas = [];
+    a.registro.getNotifications = async ({ tag }) => puestas.filter(n => n.tag === tag);
+    const mostrar = a.registro.showNotification;
+    a.registro.showNotification = (titulo, op) => {
+        puestas.splice(0, puestas.length, ...puestas.filter(n => n.tag !== op.tag), { titulo, ...op, close() { puestas.splice(puestas.indexOf(this), 1); } });
+        return mostrar(titulo, op);
+    };
+    const pisa = empujar;
+    await pisa({ titulo: 'Mesa 5', cuerpo: '2 Costilla', grupo: 'pedido', destino: 'cocina.html' });
+    const segundo = await pisa({ titulo: 'Mesa 3', cuerpo: '1 Pollo', grupo: 'pedido', destino: 'cocina.html' });
+    comprobar('con otro esperando, se ven los dos', [segundo.titulo, segundo.body], ['Mesa 3 y 1 más', 'Mesa 3: 1 Pollo\nMesa 5: 2 Costilla']);
+    for (let i = 0; i < 8; i++) await pisa({ titulo: 'Mesa ' + i, cuerpo: 'x', grupo: 'pedido', destino: 'cocina.html' });
+    comprobar('con muchos, los cinco últimos y cuántos son', [puestas[0].titulo, puestas[0].body.split('\n').length], ['Mesa 7 y 9 más', 5]);
+    comprobar('el timbre no se suma: vale el último', (await pisa({ titulo: 'Te llaman', cuerpo: 'x', grupo: 'llamada' })).titulo, 'Te llaman');
+
+    a.clientes[0].visibilityState = 'visible';
+    const mirando = await pisa({ titulo: 'Mesa 1', cuerpo: 'x', grupo: 'pedido', destino: 'cocina.html' });
+    comprobar('con la pantalla delante ya suena ella: el aviso sale mudo y se quita', [mirando.silent, mirando.requireInteraction, puestas.filter(n => n.tag === 'pedido').length], [true, undefined, 0]);
+    comprobar('la de otra pantalla sí suena', (await pisa({ titulo: 'Mesa 1', cuerpo: 'x', grupo: 'mesas', destino: 'comanda.html' })).silent, undefined);
+    comprobar('y la prueba también, que es para oírla', (await pisa({ titulo: 'Prueba', cuerpo: 'x', grupo: 'prueba', destino: 'cocina.html' })).silent, undefined);
 
     console.log('\n--- Y al tocarlo abre la pantalla que toca ---');
 
@@ -1868,8 +2253,8 @@ function probarPermisosDeAvisos() {
 
     /* Leerlos es saber a qué aparatos se puede hacer sonar. Solo el
        gerente, que es con quien entra el que los manda. */
-    comprobar('solo el gerente los lee',
-        /auth\.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3'/.test(avisos['.read']), true);
+    comprobar('solo los leen el gerente y el portero, que es quien avisa', avisos['.read'],
+        `auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == '${uidDelPortero()}')`);
 
     // Cualquier cuenta del local apunta la suya, pero solo la suya:
     // el nombre del sitio sale de la direccion del buzon, que no se sabe.
@@ -1882,7 +2267,9 @@ function probarPermisosDeAvisos() {
     const soloDelLocal = r => typeof r === 'string' && r.startsWith('auth != null && (') &&
         LOCAL.every(u => r.includes(`auth.uid == '${u}'`)) &&
         r.split("auth.uid == '").length - 1 === LOCAL.length;
-    comprobar('el personal del local apunta la suya, no una cuenta cualquiera', soloDelLocal(aparato['.write']), true);
+    const delPortero = ` || (auth.uid == '${uidDelPortero()}' && !newData.exists())`;
+    comprobar('el personal del local apunta la suya, no una cuenta cualquiera',
+        aparato['.write'].includes(delPortero) && soloDelLocal(aparato['.write'].replace(delPortero, '')), true);
 
     comprobar('un apunte sin buzón no entra',
         /hasChildren\(\['endpoint', 'p256dh', 'auth', 'creado'\]\)/.test(aparato['.validate']), true);
@@ -2655,7 +3042,7 @@ function probarStock() {
 
     // Y la regla de la nube deja leerlo sin cuenta pero no escribirlo a cualquiera
     const reglas = JSON.parse(fuente('firebase-rules.json')).rules;
-    comprobar('el espejo lo puede leer la carta', reglas.stock['.read'], true);
+    comprobar('el espejo lo puede leer la carta, por el portero', reglas.stock['.read'].includes(uidDelPortero()), true);
     comprobar('pero solo lo escribe quien toma pedidos',
         /YHeMmcUbMFdsPQrIcvT561FDunt1/.test(reglas.stock['.write']) &&
         !/rgi36tpn1KNHeDEqJN17dpbWguy2/.test(reglas.stock['.write']), true);
@@ -2987,7 +3374,7 @@ function probarCuantasConexiones() {
     comprobar('la comanda ya no escucha el menú en vivo',
         /escuchar\('menu\//.test(com), false);
     comprobar('lo pregunta en la ronda, de un solo tirón',
-        /Sync\.leer\('menu'\)/.test(com), true);
+        /Sync\.leer\('menu', true\)/.test(com), true);
 
     // Y la nube tiene que dejar escribir la llamada a quien la hace
     const reglas = JSON.parse(fuente('firebase-rules.json')).rules.servicio.llamadas;
@@ -4138,10 +4525,11 @@ function probarElPanelDelAsador() {
         deja(reglas.contabilidad['.read'], COCINA), false);
     comprobar('el mesero tampoco',
         deja(reglas.contabilidad['.read'], MESERO), false);
+    const { '.read': _, ...menuSinLeer } = reglas.menu;
     comprobar('ni la cocina puede tocar el menu',
-        deja(JSON.stringify(reglas.menu), COCINA), false);
+        deja(JSON.stringify(menuSinLeer), COCINA), false);
     comprobar('ni el mesero',
-        deja(JSON.stringify(reglas.menu), MESERO), false);
+        deja(JSON.stringify(menuSinLeer), MESERO), false);
 }
 
 /* ============================================================
@@ -6680,7 +7068,7 @@ function probarReglasDelQR() {
     comprobar('la bandeja vieja solo la escribe el personal', /^auth != null/.test(entrante) && !/!data\.exists\(\) \|\|/.test(entrante), true);
 
     const qr = r.pedidosqr.$codigo;
-    comprobar('un pedido con QR solo se crea si no existe', qr['.write'], '!data.exists()');
+    comprobar('un pedido con QR solo se crea si no existe, y por el portero', qr['.write'], `auth != null && auth.uid == '${uidDelPortero()}' && !data.exists()`);
     comprobar('con la hora del servidor y dentro del horario',
         /creado'\)\.val\(\) == now/.test(qr['.validate']) && /64200000/.test(qr['.validate']) && /81000000/.test(qr['.validate']), true);
     comprobar('solo se resuelve lo pendiente, y por el personal',
@@ -6708,6 +7096,9 @@ function probarReglasDelQR() {
 
 const Reglas = require('./reglas.js');
 
+/** La cuenta del portero, que es la que pide por los comensales. Sale de las reglas. */
+const uidDelPortero = () => /auth\.uid == '([^']+)'/.exec(JSON.parse(fuente('firebase-rules.json')).rules.cupos.$n['.write'])[1];
+
 /** Los uid de verdad de cada cuenta, sacados de EQUIPO, con su correo. */
 function cuentasDelEquipo() {
     const ctx = vm.createContext({ console });
@@ -6716,6 +7107,7 @@ function cuentasDelEquipo() {
     const auth = {};
     Object.keys(equipo).forEach(uid => { auth[equipo[uid]] = { uid, token: { email: equipo[uid] + '@carbon.local' } }; });
     auth.extrano = { uid: 'alguien-que-se-registro-solo', token: { email: 'x@x.com' } };
+    auth.portero = { uid: uidDelPortero(), token: { email: 'portero@carbon.local' } };
     return auth;
 }
 
@@ -6727,7 +7119,7 @@ function probarReglasDelComensal() {
     const m = Reglas.crear(JSON.parse(fuente('firebase-rules.json')).rules);
     const A = cuentasDelEquipo();
     const T = A_LAS_7;
-    const esc = (base, rutas, auth, ahora) => m.escribir(base, { ruta: '', valor: rutas, metodo: 'PATCH', auth: auth || null, ahora: ahora || T });
+    const esc = (base, rutas, auth, ahora) => m.escribir(base, { ruta: '', valor: rutas, metodo: 'PATCH', auth: auth || A.portero, ahora: ahora || T });
 
     const C1 = 'Uno' + 'a'.repeat(19), C2 = 'Dos' + 'b'.repeat(19), C3 = 'Tre' + 'c'.repeat(19), C4 = 'Cua' + 'd'.repeat(19);
     const carne = { platoId: 'p1', nombre: 'Carne Asada', precio: 3.5, cantidad: 1, sin: ['arroz'], termino: 'término medio', menestra: 'lenteja' };
@@ -6765,7 +7157,7 @@ function probarReglasDelComensal() {
     // El mesero lo acepta y apunta la cuenta: desde ahí la llave es el pase
     const acepta = (b, cod, extra, auth, ahora) => m.escribir(b, { ruta: 'pedidosqr/' + cod, metodo: 'PATCH', auth: auth || A.mesero, ahora: ahora || T + 60000,
         valor: Object.assign({ estado: 'aceptado', resuelto: { '.sv': 'timestamp' }, por: (auth || A.mesero).token.email, toma: 't' }, extra) });
-    comprobar('el comensal no se apunta una cuenta', m.escribir(base, { ruta: 'pedidosqr/' + C1, valor: { sesion: 'S1' }, metodo: 'PATCH', auth: null, ahora: T }).ok, false);
+    comprobar('el comensal no se apunta una cuenta', m.escribir(base, { ruta: 'pedidosqr/' + C1, valor: { sesion: 'S1' }, metodo: 'PATCH', auth: A.portero, ahora: T }).ok, false);
     comprobar('una cuenta que se registró sola tampoco', acepta(base, C1, { sesion: 'S1' }, A.extrano).ok, false);
     comprobar('la cocina no acepta pedidos', acepta(base, C1, { sesion: 'S1' }, A.cocina).ok, false);
     r = acepta(base, C1, { sesion: 'S1', mesaFinal: 5, total: 9.5, fuera: '' });
@@ -6776,11 +7168,11 @@ function probarReglasDelComensal() {
 
     // Cambiar el pedido mientras espera
     const conC4 = esc(base, primero(C4, L4)).base;
-    comprobar('el comensal retira lo suyo mientras espera', m.escribir(conC4, { ruta: 'pedidosqr/' + C4, valor: { estado: 'cancelado' }, metodo: 'PATCH', auth: null, ahora: T }).ok, true);
+    comprobar('el comensal retira lo suyo mientras espera', m.escribir(conC4, { ruta: 'pedidosqr/' + C4, valor: { estado: 'cancelado' }, metodo: 'PATCH', auth: A.portero, ahora: T }).ok, true);
     comprobar('pero no lo acepta ni lo rechaza él mismo',
-        [m.escribir(conC4, { ruta: 'pedidosqr/' + C4, valor: { estado: 'aceptado' }, metodo: 'PATCH', auth: null, ahora: T }).ok,
-         m.escribir(conC4, { ruta: 'pedidosqr/' + C4, valor: { estado: 'rechazado' }, metodo: 'PATCH', auth: null, ahora: T }).ok], [false, false]);
-    comprobar('lo ya aceptado no se retira', m.escribir(base, { ruta: 'pedidosqr/' + C1, valor: { estado: 'cancelado' }, metodo: 'PATCH', auth: null, ahora: T }).ok, false);
+        [m.escribir(conC4, { ruta: 'pedidosqr/' + C4, valor: { estado: 'aceptado' }, metodo: 'PATCH', auth: A.portero, ahora: T }).ok,
+         m.escribir(conC4, { ruta: 'pedidosqr/' + C4, valor: { estado: 'rechazado' }, metodo: 'PATCH', auth: A.portero, ahora: T }).ok], [false, false]);
+    comprobar('lo ya aceptado no se retira', m.escribir(base, { ruta: 'pedidosqr/' + C1, valor: { estado: 'cancelado' }, metodo: 'PATCH', auth: A.portero, ahora: T }).ok, false);
 
     // Pedir más sin escanear: con la llave, nunca con el código del QR
     const mas = (cod, llave) => ({ ['pedidosqr/' + cod]: pedido({ pase: llave }),
@@ -6819,13 +7211,13 @@ function probarReglasDelComensal() {
     comprobar('el mesero apunta que ya va, sin borrar nada',
         m.escribir(r.base, { ruta: 'servicio/clientes/' + L1, valor: { visto: T + 300000 }, metodo: 'PATCH', auth: A.mesero, ahora: T }).ok, true);
     comprobar('el comensal no puede marcarse "visto"',
-        m.escribir(r.base, { ruta: 'servicio/clientes/' + L1, valor: { visto: 1 }, metodo: 'PATCH', auth: null, ahora: T }).ok, false);
+        m.escribir(r.base, { ruta: 'servicio/clientes/' + L1, valor: { visto: 1 }, metodo: 'PATCH', auth: A.portero, ahora: T }).ok, false);
 
     // Quién lee
     comprobar('lo de las mesas lo ven quienes toman pedidos', [A.gerente, A.mesero, A.parrilla].map(a => m.leer(r.base, { ruta: 'servicio/clientes', auth: a }).ok), [true, true, true]);
     comprobar('la cocina, el que sirve y un extraño no', [A.cocina, A.servir, A.extrano].map(a => m.leer(r.base, { ruta: 'servicio/clientes', auth: a }).ok), [false, false, false]);
-    comprobar('el comensal mira solo lo suyo', [m.leer(r.base, { ruta: 'servicio/clientes/' + L1, auth: null }).ok,
-                                                m.leer(r.base, { ruta: 'servicio/clientes', auth: null }).ok], [true, false]);
+    comprobar('el comensal mira solo lo suyo', [m.leer(r.base, { ruta: 'servicio/clientes/' + L1, auth: A.portero }).ok,
+                                                m.leer(r.base, { ruta: 'servicio/clientes', auth: A.portero }).ok], [true, false]);
     comprobar('a qué pedido abre una llave lo sabe el personal; ni el comensal ni un extraño la buscan, y nadie las lista',
         [m.leer(base, { ruta: 'pases/' + L1, auth: A.mesero }).ok, m.leer(base, { ruta: 'pases/' + L1, auth: null }).ok,
          m.leer(base, { ruta: 'pases/' + L1, auth: A.extrano }).ok, m.leer(base, { ruta: 'pases', auth: A.mesero }).ok], [true, false, false, false]);
@@ -6946,7 +7338,7 @@ function probarLoQuePuedeUnDesconocido() {
     const m = Reglas.crear(reglas);
     const A = cuentasDelEquipo();
     const T = A_LAS_7, AHORA = { '.sv': 'timestamp' };
-    const pone = (b, valor, auth, ahora) => m.escribir(b, { ruta: '', valor, metodo: 'PATCH', auth: auth || null, ahora: ahora || T });
+    const pone = (b, valor, auth, ahora) => m.escribir(b, { ruta: '', valor, metodo: 'PATCH', auth: auth || A.portero, ahora: ahora || T });
     const cod = n => ('Pedido' + n).padEnd(22, 'k'), lla = n => ('Llave' + n).padEnd(22, 'w');
     const plato = extra => Object.assign({ platoId: 'p1', nombre: 'Carne Asada', precio: 3.5, cantidad: 1 }, extra);
     const pedido = (n, cupo, extra, item) => ({
@@ -6984,7 +7376,7 @@ function probarLoQuePuedeUnDesconocido() {
     comprobar('los cupos no se ocupan sin hacer un pedido', pone({}, { 'cupos/3': { codigo: cod(1), cuando: AHORA } }).ok, false);
     comprobar('ni se cuelgan llaves de más de un pedido', pone({}, Object.assign(pedido(1, '7'), { ['pases/' + lla(2)]: { codigo: cod(1) } })).ok, false);
     comprobar('nadie de fuera ve los cupos, que llevan la llave',
-        [null, A.extrano, A.mesero].map(x => m.leer(base, { ruta: 'cupos/7', auth: x }).ok), [false, false, false]);
+        [null, A.extrano, A.mesero, A.portero].map(x => m.leer(base, { ruta: 'cupos/7', auth: x }).ok), [false, false, false, false]);
     // …y el que ya está sentado pide más aunque el robot los haya gastado todos
     let sentado = base;
     const C = cod(0), L = lla(0);
@@ -7033,10 +7425,24 @@ function probarLoQuePuedeUnDesconocido() {
         comprobar(quien + ' no borra ni escribe en ninguna rama del local',
             ramas.filter(r => m.escribir(base2, { ruta: r, valor: null, metodo: 'PUT', auth, ahora: T }).ok ||
                               m.escribir(base2, { ruta: r, valor: { x: 1 }, metodo: 'PUT', auth, ahora: T }).ok), []);
-        comprobar(quien + ' solo lee la carta, los datos del local y lo que queda',
-            ramas.filter(r => m.leer(base2, { ruta: r, auth }).ok).sort(),
-            ['config', 'menu', 'menu/mesas/1', 'menu/mesasClaves/1', 'menu/overrides', 'menu/platos/nabcde', 'menu/stock', 'stock']);
+        comprobar(quien + ' no lee nada: ni la carta, que se la da el portero',
+            ramas.concat('pedidosqr/' + D, 'pases/' + D, 'servicio/clientes/' + D, `domicilio/enlaces/${D}`, `domicilio/pedidos/${D}/${E}`).filter(r => m.leer(base2, { ruta: r, auth }).ok), []);
+        comprobar(quien + ' tampoco pide: solo entra lo que trae el portero',
+            [auth, A.portero].map(x => m.escribir({}, { ruta: '', valor: visita(1, 'p1:3'), metodo: 'PATCH', auth: x, ahora: T }).ok), [false, true]);
     });
+
+    /* Y la lista entera de lo que puede el portero. Si alguien se hace con
+       su clave, esto es TODO lo que tiene: lo que antes tenía cualquiera. */
+    comprobar('el portero no borra ni escribe en ninguna rama del local',
+        ramas.filter(r => m.escribir(base2, { ruta: r, valor: null, metodo: 'PUT', auth: A.portero, ahora: T }).ok ||
+                          m.escribir(base2, { ruta: r, valor: { x: 1 }, metodo: 'PUT', auth: A.portero, ahora: T }).ok), ['avisos/cocina/a']);
+    comprobar('y lee la carta, los datos del local, lo que queda y a quién avisar',
+        ramas.filter(r => m.leer(base2, { ruta: r, auth: A.portero }).ok).sort(),
+        ['avisos', 'avisos/cocina/a', 'config', 'menu', 'menu/mesas/1', 'menu/mesasClaves/1', 'menu/overrides', 'menu/platos/nabcde', 'menu/stock', 'stock']);
+    comprobar('a un aparato que ya no existe lo tira, pero no apunta ninguno',
+        [null, { endpoint: 'https://fcm.googleapis.com/x', p256dh: 'a', auth: 'b', creado: T }].map(v =>
+            m.escribir({ avisos: { cocina: { ['a'.repeat(24)]: { endpoint: 'https://x' } } } }, { ruta: 'avisos/cocina/' + 'a'.repeat(24), valor: v, metodo: 'PUT', auth: A.portero, ahora: T }).ok),
+        [true, false]);
 }
 
 function probarLoQueNoPuedeUnaCuentaRobada() {
@@ -7175,11 +7581,11 @@ function relojDelLocal() {
  */
 function celularConReglas(rol, reloj, motor) {
     const A = cuentasDelEquipo();
-    const auth = rol === 'cliente' ? null : A[rol];
+    const auth = rol === 'cliente' ? null : A[rol];      // lo que va sin cuenta entra por el portero
     const cel = celular(rol === 'cliente' ? 'mesero' : rol, { Date: reloj.Date });
     const S = cel.ctx.Sync;
     const escribir = (ruta, valor, metodo, conAuth) => {
-        const r = motor.escribir(nube.datos, { ruta, valor, metodo, auth: conAuth ? auth : null, ahora: reloj.reloj.ahora });
+        const r = motor.escribir(nube.datos, { ruta, valor, metodo, auth: conAuth ? auth : A.portero, ahora: reloj.reloj.ahora });
         if (r.ok) nube.datos = r.base;
         cel.propio.enviado.push({ metodo, rama: ruta, valor, ok: r.ok, motivo: r.motivo });
         return r;
@@ -7205,7 +7611,7 @@ function celularConReglas(rol, reloj, motor) {
     S.parchear = async (rama, valor) => !nube.caida && escribir(rama, valor, 'PATCH', true).ok;
     S.leer = async (rama, conSesion) => {
         if (nube.caida) return undefined;
-        if (!motor.leer(nube.datos, { ruta: rama, auth: conSesion ? auth : null, ahora: reloj.reloj.ahora }).ok) return undefined;
+        if (!motor.leer(nube.datos, { ruta: rama, auth: conSesion ? auth : A.portero, ahora: reloj.reloj.ahora }).ok) return undefined;
         const v = sacarDeNube(rama);
         return v === undefined ? null : Reglas.comoLaDevuelve(v);
     };
@@ -7893,7 +8299,7 @@ function probarReglasDeCorregir() {
  * `red.contesta(url, opciones)` decide qué devuelve cada petición; si no
  * devuelve nada, la petición se queda colgada hasta que la corten.
  */
-function redDeMentira() {
+function redDeMentira(portero) {
     const red = { ahora: 1e12, pedidas: [], abiertos: [], tareas: [], contesta: () => ({ status: 200, texto: 'null' }) };
     let n = 0;
     const FechaMovible = class extends Date { static now() { return red.ahora; } };
@@ -7921,7 +8327,7 @@ function redDeMentira() {
     const guardado = { menu_sync_sesion: JSON.stringify({ idToken: 'uno', refreshToken: 'r', expira: red.ahora + 9e9, correo: 'm@carbon.local', uid: 'u' }) };
     const ctx = vm.createContext({
         console, Date: FechaMovible, Math, JSON, Promise, Number, String, Object, Infinity, encodeURIComponent, AbortController,
-        FIREBASE: { databaseURL: 'https://nube', apiKey: 'k' },
+        FIREBASE: { databaseURL: 'https://nube', apiKey: 'k' }, PORTERO: portero,
         document: vista,
         setTimeout: (f, ms) => programar(f, ms), clearTimeout: quitar,
         setInterval: (f, ms) => programar(f, ms, ms), clearInterval: quitar,
@@ -8711,6 +9117,11 @@ async function main() {
     probarCifradoDeAvisos();
     await probarRecepcionDeAvisos();
     probarPermisosDeAvisos();
+    await probarQueElAparatoCambiaDeManos();
+    await probarQuienPasaPorElPortero();
+    await probarLaPuertaDelPortero();
+    await probarLosAvisosDelPortero();
+    probarElPorteroMontado();
 
     console.log(fallos ? `\n${fallos} comprobación(es) FALLARON. No subas todavía.` : '\nTodo bien.');
     process.exit(fallos ? 1 : 0);

@@ -18,6 +18,12 @@ const Sync = (() => {
     const activo = !!(cfg.databaseURL && cfg.apiKey);
 
     const BD    = (cfg.databaseURL || '').replace(/\/$/, '');
+
+    /* LA PUERTA DE LOS COMENSALES. Lo que va sin cuenta no le habla a la
+       nube: le habla al portero, que le habla a la nube con la suya (ver
+       PORTERO en menu-data.js y portero/portero.mjs). Lo del local va
+       directo, siempre: si el portero se cae, la cocina ni se entera. */
+    const PUERTA = String((typeof PORTERO !== 'undefined' && PORTERO.url) || '').replace(/\/$/, '');
     const LOGIN = 'https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword';
     const RENUEVA = 'https://securetoken.googleapis.com/v1/token';
     const CLAVE_SESION = 'menu_sync_sesion';
@@ -487,7 +493,7 @@ const Sync = (() => {
      */
     async function leer(rama, conSesion, plazo) {
         if (!activo) return undefined;
-        let url = `${BD}/${rama}.json`;
+        let url = `${conSesion ? BD : PUERTA || BD}/${rama}.json`;
         if (conSesion) {
             const t = await token();
             if (!t) { ultimoFallo = 'No hay sesión válida. Toca Salir y vuelve a entrar.'; return undefined; }
@@ -534,10 +540,15 @@ const Sync = (() => {
             url += `?auth=${encodeURIComponent(t)}`;
         }
 
+        /* Por la puerta va como texto suelto y con POST. No es un capricho:
+           con otro formato el navegador pregunta primero si puede y
+           después manda, y serían dos viajes por cada pedido. */
+        const porLaPuerta = PUERTA && conSesion === false && !rama;
+
         try {
-            const r = await pedir(url, {
-                method: metodo,
-                headers: { 'Content-Type': 'application/json' },
+            const r = await pedir(porLaPuerta ? PUERTA + '/mandar' : url, {
+                method: porLaPuerta ? 'POST' : metodo,
+                headers: { 'Content-Type': porLaPuerta ? 'text/plain' : 'application/json' },
                 body: JSON.stringify(valor)
             }, plazo);
 
@@ -641,8 +652,39 @@ const Sync = (() => {
         }
     }
 
+    /* ---------------- QUE SUENE EL CELULAR DE OTRO ---------------- */
+
+    /**
+     * Le cuenta al portero que acaba de pasar algo, para que haga sonar
+     * los celulares guardados. Solo se le dice QUÉ mirar: él lo lee de la
+     * nube con este mismo permiso y pone las palabras.
+     *
+     * Es un extra y se trata como tal: ni frena nada ni deja nada en rojo.
+     * Si no sale, el pedido ya está en la nube y las pantallas abiertas
+     * suenan igual que siempre. `veces` es cuánto se insiste.
+     */
+    async function avisar(que, veces) {
+        if (!PUERTA || !activo) return false;
+        for (let vez = 1; ; vez++) {
+            const t = await token();
+            if (!t) return false;
+            try {
+                const r = await pedir(PUERTA + '/avisar', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'text/plain' },
+                    body: JSON.stringify(Object.assign({}, que, { token: t })),
+                    keepalive: true         // sale aunque el mesero apague la pantalla en ese instante
+                });
+                if (r.ok) return true;
+                if (r.status < 500 && r.status !== 429) return false;
+            } catch (e) { /* la red: se insiste */ }
+            if (vez >= (veces || 1)) return false;
+            await new Promise(sigue => setTimeout(sigue, 4000 * vez));
+        }
+    }
+
     return {
-        activo,
+        activo, conPortero: !!PUERTA, avisar,
         entrar, salir, porQueNoEntro, haySesion, correoSesion, uidSesion, rolSesion, token,
         escuchar, leer, guardar, parchear, agregar, todoONada, reclamar, enviar,
         ahora, ponerEnHora,
