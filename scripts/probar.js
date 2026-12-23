@@ -7403,6 +7403,275 @@ function probarReglasDeCorregir() {
 
 /* ---- El ejemplo de las cinco mesas, de celular a celular ---- */
 
+/**
+ * sync.js de verdad, con una red de mentira y el tiempo movido a mano.
+ * `red.contesta(url, opciones)` decide qué devuelve cada petición; si no
+ * devuelve nada, la petición se queda colgada hasta que la corten.
+ */
+function redDeMentira() {
+    const red = { ahora: 1e12, pedidas: [], abiertos: [], tareas: [], contesta: () => ({ status: 200, texto: 'null' }) };
+    let n = 0;
+    const FechaMovible = class extends Date { static now() { return red.ahora; } };
+    const programar = (f, ms, cada) => { red.tareas.push({ id: ++n, f, en: red.ahora + (ms || 0), cada }); return n; };
+    const quitar = id => { red.tareas = red.tareas.filter(x => x.id !== id); };
+    const vista = { hidden: false, oyentes: [], addEventListener: (ev, f) => vista.oyentes.push(f) };
+
+    /** Pasa el tiempo, disparando lo que toque en su momento. */
+    red.pasa = async ms => {
+        const fin = red.ahora + ms;
+        await new Promise(r => setImmediate(r));       // que salga lo que se acaba de pedir
+        for (;;) {
+            const toca = red.tareas.filter(x => x.en <= fin).sort((a, b) => a.en - b.en)[0];
+            if (!toca) break;
+            red.ahora = Math.max(red.ahora, toca.en);
+            if (toca.cada) toca.en += toca.cada; else quitar(toca.id);
+            toca.f();
+            await new Promise(r => setImmediate(r));
+        }
+        red.ahora = fin;
+        await new Promise(r => setImmediate(r));
+    };
+    red.mira = () => { vista.hidden = false; vista.oyentes.forEach(f => f()); };
+
+    const guardado = { menu_sync_sesion: JSON.stringify({ idToken: 'uno', refreshToken: 'r', expira: red.ahora + 9e9, correo: 'm@gmail.com', uid: 'u' }) };
+    const ctx = vm.createContext({
+        console, Date: FechaMovible, Math, JSON, Promise, Number, String, Object, Infinity, encodeURIComponent, AbortController,
+        FIREBASE: { databaseURL: 'https://nube', apiKey: 'k' },
+        document: vista,
+        setTimeout: (f, ms) => programar(f, ms), clearTimeout: quitar,
+        setInterval: (f, ms) => programar(f, ms, ms), clearInterval: quitar,
+        localStorage: { getItem: k => guardado[k] || null, setItem: (k, v) => { guardado[k] = v; }, removeItem: k => { delete guardado[k]; } },
+        fetch: (url, o) => new Promise((si, no) => {
+            red.pedidas.push({ url, metodo: (o && o.method) || 'GET', a: red.ahora });
+            if (o && o.signal) o.signal.addEventListener('abort', () => no(Object.assign(new Error('x'), { name: 'AbortError' })));
+            const dar = r => si({ ok: r.status === 200, status: r.status, text: async () => r.texto, json: async () => JSON.parse(r.texto) });
+            const r = red.contesta(url, o || {}, dar);
+            if (r) dar(r);
+        }),
+        EventSource: class {
+            constructor(url) { this.url = url; this.oye = {}; this.viva = true; red.abiertos.push(this); }
+            addEventListener(ev, f) { this.oye[ev] = f; }
+            close() { this.viva = false; }
+        }
+    });
+    vm.runInContext(fuente('js/sync.js') + ';globalThis.Sync = Sync', ctx);
+    red.Sync = ctx.Sync;
+    red.vivos = () => red.abiertos.filter(x => x.viva);
+    return red;
+}
+
+async function probarLaRedQueSeQuedaMuda() {
+    console.log('\n--- Un canal mudo se nota y se cambia; un envío no se queda haciendo fila ---');
+    const llegado = [];
+    const red = redDeMentira();
+    red.Sync.escuchar('servicio/comandas', d => llegado.push(d), true);
+    await red.pasa(10);
+    const primero = red.vivos()[0];
+    primero.onopen();
+
+    // Tres minutos tranquilos, con el "sigo aquí" de cada 30 segundos
+    for (let i = 0; i < 6; i++) { await red.pasa(30000); primero.oye['keep-alive']({}); }
+    comprobar('sin pedidos pero con latido, el canal no se toca', [red.abiertos.length, primero.viva], [1, true]);
+
+    await red.pasa(50000);
+    comprobar('45 segundos sin ni un latido: se tira y se abre otro', [primero.viva, red.vivos().length], [false, 1]);
+    comprobar('y mientras no abre, la pantalla sabe que no recibe', red.Sync.ramaViva('servicio/comandas'), false);
+
+    const segundo = red.vivos()[0];
+    segundo.onopen();
+    segundo.oye.put({ data: JSON.stringify({ path: '/', data: { a: 1 } }) });
+    primero.oye.put({ data: JSON.stringify({ path: '/', data: { vieja: 1 } }) });
+    comprobar('con el nuevo llega todo, y el muerto ya no pinta nada', llegado, [{ a: 1 }]);
+
+    await red.pasa(16000);
+    red.abiertos.length = 0;
+    segundo.onerror();
+    await red.pasa(1100);
+    const tercero = red.vivos()[0];
+    await red.pasa(21000);
+    comprobar('uno que no termina de abrir tampoco se espera para siempre', [tercero.viva, red.vivos().length], [false, 1]);
+
+    // El celular dormido media hora: al encenderlo no se espera al turno
+    const cuarto = red.vivos()[0];
+    cuarto.onopen();
+    red.ahora += 30 * 60000;
+    red.mira();
+    await red.pasa(0);
+    comprobar('al encender la pantalla se revisa en el acto', cuarto.viva, false);
+
+    red.contesta = url => /securetoken/.test(url)
+        ? { status: 200, texto: JSON.stringify({ id_token: 'dos', refresh_token: 'r', expires_in: '3600', user_id: 'u' }) } : { status: 200, texto: 'null' };
+    red.vivos()[0].oye.auth_revoked();
+    await red.pasa(10);
+    comprobar('si vence el permiso del canal, sigue con uno nuevo', /auth=dos/.test((red.vivos()[0] || {}).url || ''), true);
+
+    /* El envío que se queda sin sitio: la conexión se la cede el canal */
+    const fila = redDeMentira();
+    fila.Sync.escuchar('servicio/comandas', () => {}, true);
+    fila.Sync.escuchar('servicio/llamadas', () => {}, true);
+    await fila.pasa(10);
+    fila.vivos().forEach(x => x.onopen());
+    let suelta = null;
+    fila.contesta = (url, o, dar) => { suelta = dar; };
+    let r = null;
+    fila.Sync.enviar('servicio/comandas/x', { id: 'x' }, 'PUT', 6000).then(x => { r = x; });
+    await fila.pasa(1500);
+    comprobar('un envío que tarda un poco no molesta a los canales', fila.vivos().length, 2);
+    await fila.pasa(700);
+    comprobar('a los dos segundos sin respuesta, le ceden su sitio', fila.vivos().length, 0);
+    suelta({ status: 200, texto: 'null' });
+    await fila.pasa(10);
+    comprobar('sale, y los canales vuelven', [r && r.ok, fila.vivos().length], [true, 2]);
+
+    fila.contesta = () => null;
+    r = null;
+    fila.Sync.enviar('servicio/comandas/y', { id: 'y' }, 'PUT', 6000).then(x => { r = x; });
+    await fila.pasa(6100);
+    comprobar('sin respuesta se da por perdido a los 6 segundos, no a los 12', [r && r.ok, r && r.status, fila.vivos().length], [false, 0, 2]);
+
+    /* El 401 de una sesión vencida no es el del permiso */
+    const s = redDeMentira();
+    s.contesta = (url, o) => /securetoken/.test(url)
+        ? { status: 200, texto: JSON.stringify({ id_token: 'dos', refresh_token: 'r', expires_in: '3600', user_id: 'u' }) }
+        : /auth=uno/.test(url) ? { status: 401, texto: '{"error":"Auth token is expired"}' } : { status: 200, texto: 'null' };
+    comprobar('con el permiso vencido se pide otro y el pedido entra', (await s.Sync.enviar('a/b', 1, 'PUT')).ok, true);
+    s.contesta = () => ({ status: 401, texto: '{"error":"Permission denied"}' });
+    s.pedidas.length = 0;
+    comprobar('y si de verdad no puede, se dice a la primera', [(await s.Sync.enviar('a/b', 1, 'PUT')).status, s.pedidas.length], [401, 1]);
+}
+
+async function probarQueNingunPedidoSePierde() {
+    console.log('\n--- Un pedido que no llega se sabe: escrito, en camino, rechazado o sin que nadie lo vea ---');
+    nubeLimpia();
+    const motor = Reglas.crear(JSON.parse(fuente('firebase-rules.json')).rules);
+    const reloj = relojDelLocal();
+    const mesero = celularConReglas('mesero', reloj, motor);
+    const asador = celularConReglas('parrilla', reloj, motor);
+    const pasa = ms => { reloj.reloj.ahora += ms; };
+    const llega = (...cs) => cs.forEach(c =>
+        c.eco('/', Reglas.comoLaDevuelve(sacarDeNube('servicio/comandas')), false));
+    [mesero, asador].forEach(c => c.corre(`Servicio.iniciar(() => {})`));
+    const pide = (mesa, plato) => mesero.corre(`Servicio.enviarComanda({ mesa: ${mesa}, origen: 'mesero', menestra: null,
+        items: [{ ...Store.findPlato('${plato || 'p5'}'), platoId: '${plato || 'p5'}', cantidad: 1 }] })`).id;
+    const quien = () => mesero.corre(`Servicio.sinLlegar().map(x => [x.comanda.mesa, x.como])`);
+
+    nube.caida = true;
+    const a = pide(4);
+    await respirar();
+    comprobar('sin red, se sabe qué pedido falta', [quien(), mesero.corre('Servicio.atascado()')], [[[4, 'en-camino']], true]);
+    nube.caida = false;
+    await mesero.corre('Servicio.vaciarCola()');
+    comprobar('y en cuanto sale, deja de faltar', [quien(), mesero.corre('Servicio.atascado()'), !!sacarDeNube(`servicio/comandas/${a}`)], [[], false, true]);
+
+    /* Con el celular lleno, guardar falla en silencio */
+    mesero.ctx.localStorage.setItem = () => { throw new Error('QuotaExceededError'); };
+    nube.caida = true;
+    const b = pide(5);
+    await respirar();
+    comprobar('con el celular lleno el pedido sigue en la cola, no se da por enviado',
+        [quien(), mesero.corre(`Servicio.comoSalio('${b}')`)], [[[5, 'en-camino']], 'en-camino']);
+    nube.caida = false;
+    await mesero.corre('Servicio.vaciarCola()');
+    comprobar('y llega igual', !!sacarDeNube(`servicio/comandas/${b}`), true);
+
+    /* "Ya la tengo" */
+    llega(mesero, asador);
+    comprobar('antes de que nadie conteste, no se le reclama a nadie', mesero.corre('Servicio.sinRecibir(0).length'), 0);
+    await asador.corre(`Servicio.acusarRecibo('asador')`);
+    comprobar('la parrilla contesta por las dos', [a, b].map(id => typeof sacarDeNube(`servicio/comandas/${id}/recibida/asador`)), ['number', 'number']);
+    const antes = asador.propio.enviado.length;
+    await asador.corre(`Servicio.acusarRecibo('asador')`);
+    comprobar('y no lo repite', asador.propio.enviado.length, antes);
+
+    llega(mesero, asador);
+    pasa(1000);
+    const c = pide(6);
+    const cafe = pide(7, 'b1');
+    await respirar();
+    llega(mesero);
+    pasa(50000);
+    comprobar('la que nadie vio en 50 segundos se reclama, y a quién',
+        mesero.corre(`Servicio.sinRecibir(40000).map(x => [x.comanda.id, x.pantallas.join()])`), [[c, 'asador']]);
+    comprobar('la que solo lleva bebida no espera a la parrilla', mesero.corre(`Servicio.sinContestar(Servicio.getComandas()['${cafe}']).length`), 0);
+    llega(asador);
+    await asador.corre(`Servicio.acusarRecibo('asador')`);
+    llega(mesero);
+    comprobar('al contestar, se deja de reclamar', mesero.corre('Servicio.sinRecibir(40000).length'), 0);
+
+    const gerente = celularConReglas('gerente', reloj, motor);
+    gerente.corre(`Servicio.iniciar(() => {})`);
+    llega(gerente);
+    const n = gerente.propio.enviado.length;
+    await gerente.corre(`Servicio.acusarRecibo('asador')`);
+    comprobar('el gerente mirando la parrilla no contesta por el parrillero', gerente.propio.enviado.length, n);
+
+    /* Lo escrito y no enviado */
+    const m = celular('mesero');
+    m.corre(`Servicio.guardarEscrito('m4', { items: [{ uid: 'x', cantidad: 2 }], nombre: '' })`);
+    comprobar('lo escrito se guarda por cuenta', m.corre(`[Object.keys(Servicio.getEscritos()), Servicio.getEscritos().m4.items[0].cantidad]`), [['m4'], 2]);
+    m.corre(`Servicio.guardarEscrito('m4', null)`);
+    comprobar('y se olvida al enviarlo', m.corre(`Object.keys(Servicio.getEscritos())`), []);
+    m.corre(`localStorage.setItem('srv_escritos', JSON.stringify({ m9: { items: [], cuando: Date.now() - 3 * 3600000 } }))`);
+    comprobar('lo de hace tres horas ya es de otra gente', m.corre(`Object.keys(Servicio.getEscritos())`), []);
+}
+
+async function probarElCartelDeLoQueNoLlego() {
+    console.log('\n--- La comanda lo dice con un cartel que no se va solo ---');
+    const { nodo, corre } = pantallaComanda();
+    nodo('lock').hidden = true;
+    corre(`Llamada = { sonar: () => { pitos++; }, revisar() {} }; pitos = 0; document.body = { appendChild() {} };
+           Servicio.sinLlegar = () => faltan; Servicio.comoSalio = () => 'salio'; Servicio.getComandas = () => ({ x: { id: 'x', codigo: 'M4 · 1PO', estado: 'nuevo' } });
+           faltan = [{ como: 'en-camino', comanda: { id: 'x', codigo: 'M4 · 1PO', creado: Servicio.ahora() - 3000 } }]; vigilarLlegada();`);
+    comprobar('a los tres segundos todavía no se alarma a nadie', corre('[pitos, cajaNoLlego]'), [0, null]);
+    corre(`faltan[0].comanda.creado -= 6000; vigilarLlegada()`);
+    const cartel = () => corre('cajaNoLlego.hidden ? "" : cajaNoLlego.innerHTML');
+    comprobar('a los nueve, cartel y sonido', [/M4 · 1PO TODAVÍA NO LLEGA/.test(cartel()), corre('pitos')], [true, 1]);
+    corre(`vigilarLlegada()`);
+    comprobar('no pita en cada vuelta', corre('pitos'), 1);
+    corre(`ultimoPitido -= 16000; vigilarLlegada()`);
+    comprobar('pero insiste cada quince segundos', corre('pitos'), 2);
+    corre(`faltan.push({ como: 'en-camino', comanda: { id: 'y', codigo: 'M5 · 2CA', creado: Servicio.ahora() - 9000 } }); vigilarLlegada()`);
+    comprobar('varios van juntos, con un solo botón',
+        [/2 pedidos TODAVÍA NO LLEGAN/.test(cartel()), (cartel().match(/data-ya-avise/g) || []).length], [true, 1]);
+    corre(`['e:x', 'e:y'].forEach(k => yaLoSabe.add(k)); ultimoPitido -= 16000; vigilarLlegada()`);
+    comprobar('«Ya avisé» lo quita y lo calla', [cartel(), corre('pitos')], ['', 2]);
+    corre(`faltan = []; vigilarLlegada()`);
+    comprobar('y al llegar, se dice', nodo('toast').textContent, 'M4 · 1PO ya llegó');
+    corre(`faltan = [{ como: 'rechazada', comanda: { id: 'z', codigo: 'M8 · 1PO', creado: Servicio.ahora() - 60000 } }]; vigilarLlegada()`);
+    comprobar('si la nube no lo quiso, también', /M8 · 1PO NO LLEGÓ/.test(cartel()), true);
+    corre(`faltan[0].comanda.creado -= 24 * 3600000; vigilarLlegada()`);
+    comprobar('pero un rechazo de ayer no arma escándalo hoy', cartel(), '');
+
+    const { nodo: n2, corre: c2 } = pantallaComanda();
+    c2(`refActual = { mesa: 4 }; borrador = [{ uid: 'a', platoId: 'p2', nombre: 'Chuleta', precio: 4, cantidad: 2, sin: [], elegidas: [] }]; pintarBorrador();
+        abrirCuenta({ mesa: 5 })`);
+    comprobar('salir de la mesa sin enviar no borra lo escrito', c2(`[borrador.length, Servicio.getEscritos().m4.items[0].cantidad]`), [0, 2]);
+    c2(`pintarMesas()`);
+    n2('mesas-grid').innerHTML += '<!-- el botón que se está tocando -->';
+    c2(`pintarMesas()`);
+    comprobar('y repasarla sin novedades no cambia el botón de debajo del ratón', /se está tocando/.test(n2('mesas-grid').innerHTML), true);
+    comprobar('la mesa lo lleva puesto', /data-mesa="4"[^]*?sin enviar[^]*?data-mesa="5"/.test(n2('mesas-grid').innerHTML), true);
+    c2(`abrirCuenta({ mesa: 4 })`);
+    comprobar('y al volver está ahí, diciendo que no se envió', [c2('borrador[0].cantidad'), /no se ha enviado/.test(n2('borrador').innerHTML)], [2, true]);
+    await c2.esperando(`respondida = { mesa: { lenteja: 0, frejol: 2 } }; enviar()`);
+    comprobar('enviado, ya no queda nada escrito', c2(`Object.keys(Servicio.getEscritos()).length`), 0);
+}
+
+function probarReglasDeRecibida() {
+    console.log('\n--- Solo la parrilla y la cocina dicen "ya la tengo", y cada una por la suya ---');
+    const motor = Reglas.crear(JSON.parse(fuente('firebase-rules.json')).rules);
+    const A = cuentasDelEquipo();
+    const base = { servicio: { comandas: { k1: { id: 'k1', items: [{ platoId: 'p5' }], creado: 1, estado: 'nuevo' } } } };
+    const deja = (rol, donde, valor) => motor.escribir(base, { ruta: `servicio/comandas/${donde}`, metodo: 'PUT', auth: A[rol], ahora: 5000,
+        valor: valor === undefined ? { '.sv': 'timestamp' } : valor }).ok;
+    comprobar('la parrilla por la parrilla y la cocina por la cocina', [deja('parrilla', 'k1/recibida/asador'), deja('cocina', 'k1/recibida/cocina')], [true, true]);
+    comprobar('nunca una por la otra, ni el mesero, ni el gerente',
+        [deja('parrilla', 'k1/recibida/cocina'), deja('cocina', 'k1/recibida/asador'), deja('mesero', 'k1/recibida/asador'), deja('gerente', 'k1/recibida/asador')],
+        [false, false, false, false]);
+    comprobar('con la hora de la nube, no con una inventada', deja('parrilla', 'k1/recibida/asador', 4000), false);
+    comprobar('y no resucita una tanda que ya no existe', deja('parrilla', 'k9/recibida/asador'), false);
+}
+
 async function probarLasCincoMesas() {
     console.log('\n--- El ejemplo de las cinco mesas: sale la 3 y la 1 se bloquea ---');
     nubeLimpia();
@@ -7935,6 +8204,10 @@ async function main() {
     probarEtiquetaEditado();
     await probarBloqueoEnVivo();
     await probarElAvisoDeEnviado();
+    await probarLaRedQueSeQuedaMuda();
+    await probarQueNingunPedidoSePierde();
+    await probarElCartelDeLoQueNoLlego();
+    probarReglasDeRecibida();
     await probarMesasDelGerente();
     await probarPlatosDelGerente();
     probarElCodigoLargo();

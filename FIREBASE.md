@@ -115,6 +115,14 @@ el instante de guardar, que las cuatro existan, sean de la parrilla, sigan sin
 salir y hayan llegado antes. Si justo se entregó una, la prueba ya no vale y el
 cambio se rechaza.
 
+**`recibida`: "ya la tengo".** Dentro de cada tanda, la parrilla y la cocina
+apuntan a qué hora les apareció en la pantalla, y así el mesero se entera de la
+que nadie vio. Cada una escribe **solo la suya**, con la hora del servidor, y ni el
+gerente puede contestar por ellas: si pudiera, abrir la parrilla desde la casa
+haría creer al mesero que el parrillero ya lo vio. Mientras estas reglas no estén
+publicadas todo lo demás funciona igual; solo faltan los "✓ parrilla ✓ cocina" y
+el aviso de que nadie lo ha visto.
+
 `reloj/$uid` es donde cada celular pregunta la hora: escribe "la hora del servidor"
 y lee lo que quedó. Así la cuenta atrás es la misma en todos aunque un teléfono
 esté adelantado.
@@ -324,7 +332,8 @@ un aviso: puedes seguir tomando pedidos, se guardan en tu celular y se mandan
 solos cuando vuelve la señal. Mientras tanto, arriba a la derecha aparece en
 rojo **"N sin enviar"** y el aviso al mandar una comanda dice *"anotado — SIN
 RED, la cocina todavía no lo ve"*, para que sepas que tienes que ir a decirlo
-a mano. Si el rojo no se apaga, saca el cuaderno.
+a mano. Si pasan 8 segundos sale además un cartel que suena y no se quita solo.
+Si el rojo no se apaga, saca el cuaderno.
 
 **¿Cuánto cuesta?**
 Nada en este volumen. El plan gratuito de Firebase da 1 GB de almacenamiento y

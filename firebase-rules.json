@@ -131,6 +131,17 @@
             ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')",
             ".validate": "newData.isBoolean()"
           },
+          "recibida": {
+            "asador": {
+              ".write": "auth != null && auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1' && data.parent().parent().exists() && newData.exists()",
+              ".validate": "newData.val() == now"
+            },
+            "cocina": {
+              ".write": "auth != null && auth.uid == 'rgi36tpn1KNHeDEqJN17dpbWguy2' && data.parent().parent().exists() && newData.exists()",
+              ".validate": "newData.val() == now"
+            },
+            "$otro": { ".validate": false }
+          },
           "listos": {
             ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'rgi36tpn1KNHeDEqJN17dpbWguy2')",
             "$item": { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 50" }

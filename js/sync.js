@@ -34,9 +34,9 @@ const Sync = (() => {
      */
     const PLAZO = 12000;
 
-    async function pedir(url, opciones) {
+    async function pedir(url, opciones, plazo) {
         const corte = new AbortController();
-        const reloj = setTimeout(() => corte.abort(), PLAZO);
+        const reloj = setTimeout(() => corte.abort(), plazo || PLAZO);
         try {
             return await fetch(url, Object.assign({ signal: corte.signal }, opciones || {}));
         } finally {
@@ -204,6 +204,23 @@ const Sync = (() => {
         return (uid && equipo[uid]) || null;
     }
 
+    /**
+     * ¿Ese 401 es de la SESIÓN y no del permiso?
+     *
+     * La nube contesta lo mismo a "tu cuenta no puede hacer eso" que a
+     * "tu permiso venció", y son dos cosas muy distintas: la primera no
+     * se arregla insistiendo, la segunda con pedir otro permiso. Si el
+     * celular tiene mal la hora, cree que el suyo todavía sirve, y todo
+     * lo que mandaba se apartaba como rechazado: pedidos buenos.
+     *
+     * Se da por vencido el que hay y el siguiente token() trae otro.
+     */
+    function vencioLaSesion(status, detalle) {
+        if (status !== 401 || !sesion || /permission denied/i.test(String(detalle))) return false;
+        sesion.expira = 0;
+        return true;
+    }
+
     /* ---------------- LA HORA DEL SERVIDOR ----------------
 
        Hasta cuándo se puede cambiar un pedido lo mide la nube con SU
@@ -297,6 +314,7 @@ const Sync = (() => {
             if (r.ok) { ultimoFallo = ''; return; }
 
             const detalle = await r.text().catch(() => '');
+            if (conSesion && vencioLaSesion(r.status, detalle)) return;     // el próximo intento va con otro permiso
             ultimoFallo = r.status === 401
                 ? `Permiso denegado al leer "${rama}". Revisa las reglas de Firebase.`
                 : `Error ${r.status} al leer "${rama}". ${String(detalle).slice(0, 120)}`;
@@ -308,6 +326,28 @@ const Sync = (() => {
     /** Hace cuánto que no se sabe nada de esa rama, en milisegundos. */
     const desdeUltimoContacto = rama =>
         estados[rama] && estados[rama].ultimo ? Date.now() - estados[rama].ultimo : Infinity;
+
+    /* ---------- Los canales abiertos ----------
+
+       UN CANAL MUDO SE VE IGUAL QUE UNO SIN PEDIDOS. Cuando el wifi se
+       corta a medias, la conexión queda abierta por este lado y muerta
+       por el otro: no llega nada, y tampoco llega ningún error. La
+       parrilla se quedaba con su punto verde, tranquila, mientras los
+       pedidos entraban a la nube sin que nadie los viera.
+
+       La nube dice "sigo aquí" cada 30 segundos. Si pasan 45 sin oír ni
+       eso, el canal está muerto: se tira y se abre otro, y con el nuevo
+       llega de golpe todo lo que faltaba. */
+    const SILENCIO = 45000;
+    const ABRIENDO = 15000;          // lo que se le da a uno nuevo para conectar
+    const canales = new Set();
+    const revisarCanales = () => canales.forEach(c => c.vigilar());
+
+    setInterval(revisarCanales, 5000);
+    // Al encender la pantalla no se espera el turno: pudo estar dormida media hora
+    if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarCanales(); });
+    }
 
     /**
      * Escucha una rama de la base y avisa cada vez que cambia.
@@ -326,6 +366,9 @@ const Sync = (() => {
 
         let fuente = null;
         let cerrado = false;
+        let cedido = false;          // se soltó para dejar salir un envío
+        let desde = Date.now();      // cuándo se empezó a abrir
+        let espera = null;
         let reintento = 1000;
 
         /* Se arranca el reloj desde ya, no desde el primer dato: conectar
@@ -335,13 +378,34 @@ const Sync = (() => {
         estados[rama] = { abierta: false, ultimo: Date.now() };
 
         function reintentar() {
-            if (cerrado) return;
-            setTimeout(conectar, reintento);
+            if (cerrado || cedido) return;
+            clearTimeout(espera);
+            espera = setTimeout(conectar, reintento);
             reintento = Math.min(reintento * 2, 30000);
         }
 
+        function colgar() {
+            clearTimeout(espera);
+            estados[rama].abierta = false;
+            if (fuente) fuente.close();
+            fuente = null;
+        }
+
+        const canal = {
+            vigilar() {
+                if (cerrado || cedido || !fuente) return;
+                const e = estados[rama];
+                if (e.abierta ? Date.now() - e.ultimo < SILENCIO : Date.now() - desde < ABRIENDO) return;
+                colgar();
+                conectar();
+            },
+            ceder()    { if (!cerrado) { cedido = true; colgar(); } },
+            recuperar() { if (cedido) { cedido = false; conectar(); } }
+        };
+
         async function conectar() {
-            if (cerrado) return;
+            if (cerrado || cedido) return;
+            desde = Date.now();
 
             let url = `${BD}/${rama}.json`;
             if (conSesion) {
@@ -357,11 +421,14 @@ const Sync = (() => {
                     return;
                 }
                 url += `?auth=${encodeURIComponent(t)}`;
+                // Mientras se pedía el permiso pudo cerrarse, cederse o abrirse otro
+                if (cerrado || cedido || fuente) return;
             }
 
-            fuente = new EventSource(url);
+            const esta = fuente = new EventSource(url);
 
             const latir = () => {
+                if (esta !== fuente) return;
                 estados[rama].abierta = true;
                 estados[rama].ultimo  = Date.now();
                 reintento = 1000;
@@ -370,6 +437,7 @@ const Sync = (() => {
             fuente.onopen = latir;
 
             const aplicar = esRetoque => e => {
+                if (esta !== fuente) return;
                 latir();
                 try {
                     const m = JSON.parse(e.data);
@@ -383,19 +451,29 @@ const Sync = (() => {
             // Firebase manda esto cada tanto solo para decir "sigo aquí"
             fuente.addEventListener('keep-alive', latir);
 
+            // Venció el permiso con el que se abrió: con uno nuevo, sigue
+            fuente.addEventListener('auth_revoked', () => {
+                if (esta !== fuente) return;
+                if (sesion) sesion.expira = 0;
+                colgar();
+                conectar();
+            });
+
             fuente.onerror = () => {
-                estados[rama].abierta = false;
-                fuente.close();
+                if (esta !== fuente) return;
+                colgar();
                 averiguarPorQue(rama, conSesion);
                 reintentar();          // se reconecta solo, esperando cada vez un poco más
             };
         }
 
+        canales.add(canal);
         conectar();
         return () => {
             cerrado = true;
+            canales.delete(canal);
+            colgar();
             delete estados[rama];
-            if (fuente) fuente.close();
         };
     }
 
@@ -407,7 +485,7 @@ const Sync = (() => {
      * vacío. La diferencia importa: si no se distinguen, un fallo de red
      * se confunde con "no hay nada" y la pantalla borra lo que sí había.
      */
-    async function leer(rama, conSesion) {
+    async function leer(rama, conSesion, plazo) {
         if (!activo) return undefined;
         let url = `${BD}/${rama}.json`;
         if (conSesion) {
@@ -416,7 +494,7 @@ const Sync = (() => {
             url += `?auth=${encodeURIComponent(t)}`;
         }
         try {
-            const r = await pedir(url);
+            const r = await pedir(url, undefined, plazo);
             if (r.ok) { ultimoFallo = ''; return await r.json(); }
 
             ultimoFallo = r.status === 401
@@ -443,7 +521,7 @@ const Sync = (() => {
      * exactamente esa diferencia. `status: 0` es que ni siquiera hubo
      * respuesta.
      */
-    async function escribir(rama, valor, metodo, conSesion) {
+    async function escribir(rama, valor, metodo, conSesion, plazo, otraVez) {
         if (!activo) { ultimoFallo = 'Este local no tiene nube configurada'; return { ok: false, status: 0 }; }
 
         let url = `${BD}/${rama}.json`;
@@ -461,11 +539,14 @@ const Sync = (() => {
                 method: metodo,
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(valor)
-            });
+            }, plazo);
 
             if (r.ok) { ultimoFallo = ''; return { ok: true, status: r.status }; }
 
             const detalle = await r.text().catch(() => '');
+            if (conSesion !== false && !otraVez && vencioLaSesion(r.status, detalle)) {
+                return escribir(rama, valor, metodo, conSesion, plazo, true);
+            }
             ultimoFallo = (r.status === 401 || r.status === 403)
                 ? `Permiso denegado en "${rama}". Revisa las reglas de Firebase.`
                 : `Error ${r.status} en "${rama}". ${String(detalle).slice(0, 120)}`;
@@ -534,8 +615,31 @@ const Sync = (() => {
      * Lo usa la cola. Sin el motivo, "no salió por el wifi" y "no salió
      * porque el permiso lo prohíbe" se tratan igual, y el segundo se
      * reintenta para siempre — tapando todo lo que viene detrás.
+     *
+     * Y NO SE QUEDA HACIENDO FILA. El navegador deja seis conexiones con
+     * la nube, contando TODAS las pestañas, y cada pantalla ocupa dos o
+     * tres para escuchar. Con la comanda, la parrilla y la cocina
+     * abiertas en el mismo aparato no quedaba ninguna, y el pedido no
+     * salía hasta cerrar una. Si a los dos segundos no hay respuesta,
+     * esta pantalla cuelga sus canales y le da ese sitio al envío; en
+     * cuanto sale, los vuelve a abrir y le llega lo que se perdió.
      */
-    const enviar = (rama, valor, metodo) => escribir(rama, valor, metodo || 'PUT', true);
+    const CEDER_A_LOS = 2000;
+    let cediendo = 0;
+
+    async function enviar(rama, valor, metodo, plazo) {
+        let cedi = false;
+        const turno = setTimeout(() => {
+            cedi = true;
+            if (++cediendo === 1) canales.forEach(c => c.ceder());
+        }, CEDER_A_LOS);
+        try {
+            return await escribir(rama, valor, metodo || 'PUT', true, plazo);
+        } finally {
+            clearTimeout(turno);
+            if (cedi && --cediendo === 0) canales.forEach(c => c.recuperar());
+        }
+    }
 
     return {
         activo,

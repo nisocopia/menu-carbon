@@ -1338,9 +1338,46 @@ señal. Pero como eso puede tardar, el sistema lo dice sin rodeos:
 - Arriba a la derecha aparece en rojo **"N sin enviar"**, parpadeando
 - El aviso al mandar una comanda empieza en **"enviando…"** y termina en
   **"enviado"** o en **"anotado — SIN RED, la cocina todavía no lo ve"**
+- Si a los 8 segundos sigue sin salir, sale un **cartel que no se va solo**,
+  con sonido y vibración cada 15 segundos (ver abajo)
 
 Nunca dice "enviado" cuando no salió. Si el rojo no se apaga, hay que ir a
 decirlo a mano o sacar el cuaderno.
+
+### Que ningún pedido se pierda en silencio
+
+Un pedido puede quedarse en tres sitios antes de llegar a la parrilla. Los tres
+se dicen en el celular del mesero, y el cartel no se quita hasta que se
+arregle o el mesero toque **"Ya avisé de palabra"**:
+
+| Dónde se quedó | Qué dice | Cuándo |
+|---|---|---|
+| Escrito y nunca enviado | *"Mesa 4: NO enviaste el pedido"* | al minuto de haber salido de la mesa |
+| En el celular del mesero | *"M4 · 1PO TODAVÍA NO LLEGA a la cocina"* | a los 8 segundos |
+| En la nube, y nadie lo vio | *"M7 · 1CO no lo han visto en la parrilla"* | a los 40 segundos |
+
+- **"✓ parrilla ✓ cocina"** en la tanda es que esa pantalla la tiene delante.
+  Lo contesta ella sola, sin que nadie toque nada, y solo si está encendida y
+  con su propia cuenta. Solo se le reclama a la que ya contestó algo esa
+  noche: si hoy no hay nadie en la cocina, no se queja por cada pedido.
+- **Volver a las mesas sin tocar Enviar ya no borra lo escrito.** Queda
+  guardado dos horas, la mesa lo marca con *"sin enviar"*, y al abrirla está
+  ahí para mandarlo o borrarlo.
+- **Un canal muerto se nota.** Si el wifi se corta a medias, la parrilla se
+  quedaba con su punto verde y sin recibir nada. La nube dice "sigo aquí"
+  cada 30 segundos; a los 45 sin oírla, la pantalla se reconecta sola y le
+  llega todo lo que faltaba.
+- **Con el celular lleno** el pedido no cabía en la cola y la pantalla decía
+  "enviado". Ahora se queda en la memoria hasta que sale.
+
+Lo que **no** puede hacer: sonar en un celular apagado, bloqueado o con la
+página cerrada. Mientras falte algo por salir la pantalla no se apaga sola, y
+si se intenta cerrar la página, el navegador pregunta antes.
+
+> **Una pantalla por aparato.** El navegador deja seis conexiones a la vez con
+> la nube, contando todas las pestañas, y cada pantalla usa dos o tres. Con
+> tres abiertas en la misma computadora los pedidos no salían hasta cerrar una.
+> Ahora salen, pero tardan entre 5 y 9 segundos en vez de menos de uno.
 
 Dos cosas que pasaban justo con la red floja, y ya no:
 
