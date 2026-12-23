@@ -1939,7 +1939,7 @@ async function probarLaPuertaDelPortero() {
 
 async function probarLosAvisosDelPortero() {
     console.log('\n--- El portero: a quién le suena el celular, y con qué palabras ---');
-    const cel = { cocina: celularApuntado('cocina', 1), parrilla: celularApuntado('parrilla', 1), mesero: celularApuntado('mesero', 1), mesero2: celularApuntado('mesero', 2), servir: celularApuntado('servir', 1) };
+    const cel = { cocina: celularApuntado('cocina', 1), parrilla: celularApuntado('parrilla', 1), mesero: celularApuntado('mesero', 1), servir: celularApuntado('servir', 1) };
     const avisos = {};
     Object.values(cel).forEach(c => { (avisos[c.rol] = avisos[c.rol] || {})[c.llave] = c.apunte; });
     const T = A_LAS_7, C1 = 'Uno'.padEnd(22, 'a'), C2 = 'Dos'.padEnd(22, 'b'), L = 'Llave'.padEnd(22, 'm');
@@ -1989,41 +1989,36 @@ async function probarLosAvisosDelPortero() {
     x = llego();
     comprobar('una carne cambiada, a las dos', [Object.keys(x).sort(), x.parrilla.cuerpo], [['cocina', 'parrilla'], 'Costilla → Pollo Asado']);
 
-    r = await avisar({ que: 'llamada', aQuien: 'mesero' }, 'parrilla');
-    x = llego();
-    comprobar('la parrilla llama al mesero: a todos los suyos, y dice quién', [Object.keys(x).sort(), x.mesero.titulo], [['mesero', 'mesero2'], 'Te llaman de la parrilla']);
+    comprobar('un desconocido no hace sonar nada', [(await avisar({ que: 'comanda', id: 'c3' }, 'extrano')).status, (await p.visita('POST', '/avisar', { que: 'comanda', id: 'c3' })).status,
+        (await p.visita('POST', '/avisar', { que: 'comanda', id: 'c3', token: 'inventado' })).status, (await avisar({ que: 'prueba', rol: 'cocina', aparato: cel.cocina.llave }, 'extrano')).status, p.buzones.length], [401, 400, 401, 401, 0]);
+    cel.cocina2 = celularApuntado('cocina', 2);
+    p.datos.avisos.cocina[cel.cocina2.llave] = cel.cocina2.apunte;
+    comprobar('ni alguien del local por un camino raro', [(await avisar({ que: 'comanda', id: '../../contabilidad' })).status, (await avisar({ que: 'llamada', aQuien: 'mesero' }, 'cocina')).status, (await avisar({ que: 'prueba', rol: 'mesero', aparato: cel.mesero.llave })).status, (await avisar({ que: 'x' })).status], [400, 400, 400, 400]);
 
-    comprobar('un desconocido no hace sonar nada', [(await avisar({ que: 'comanda', id: 'c3' }, 'extrano')).status, (await p.visita('POST', '/avisar', { que: 'llamada', aQuien: 'mesero' })).status,
-        (await p.visita('POST', '/avisar', { que: 'llamada', aQuien: 'mesero', token: 'inventado' })).status, (await avisar({ que: 'prueba', rol: 'cocina', aparato: cel.cocina.llave }, 'extrano')).status, p.buzones.length], [401, 400, 401, 401, 0]);
-    comprobar('ni alguien del local por un camino raro', [(await avisar({ que: 'comanda', id: '../../contabilidad' })).status, (await avisar({ que: 'llamada', aQuien: 'cocina' })).status, (await avisar({ que: 'x' })).status], [400, 400, 400]);
+    await avisar({ que: 'prueba', rol: 'cocina', aparato: cel.cocina2.llave }, 'cocina');
+    comprobar('la prueba va solo al aparato que la pidió', Object.keys(llego()), ['cocina2']);
 
-    await avisar({ que: 'prueba', rol: 'mesero', aparato: cel.mesero2.llave });
-    comprobar('la prueba va solo al aparato que la pidió', Object.keys(llego()), ['mesero2']);
-
-    // El comensal con su mesa aceptada pide más, y llama
+    /* Suena para quien tiene un plato que hacer. El comensal que pide más o
+       llama le sale al mesero en su pantalla, no con un aviso. */
     const AHORA = { '.sv': 'timestamp' };
-    r = await p.visita('POST', '/mandar', { ['pedidosqr/' + C2]: { tipo: 'mesa', mesa: 5, pase: L, items: [{ platoId: 'p1', nombre: 'VEN A LA CAJA', precio: 3.5, cantidad: 2 }], nota: 'llame al 099', creado: AHORA, estado: 'pendiente' },
+    const pide = await p.visita('POST', '/mandar', { ['pedidosqr/' + C2]: { tipo: 'mesa', mesa: 5, pase: L, items: [{ platoId: 'p1', nombre: 'Asada', precio: 3.5, cantidad: 2 }], nota: '', creado: AHORA, estado: 'pendiente' },
         [`servicio/clientes/${L}/pedido`]: { codigo: C2, cuando: AHORA } });
-    x = llego();
-    comprobar('un comensal pide más: les suena a los meseros, con su mesa', [r.status, Object.keys(x).sort(), x.mesero.titulo, x.mesero.cuerpo], [200, ['mesero', 'mesero2'], 'Terraza quiere pedir más', '2 platos por aceptar.']);
-    comprobar('y nada de lo que escribió él llega a la pantalla del mesero', /CAJA|099/.test(JSON.stringify(x)), false);
-    r = await p.visita('POST', '/mandar', { [`servicio/clientes/${L}/llama`]: { que: 'cuenta', cuando: AHORA } });
-    comprobar('pide la cuenta', [r.status, llego().mesero.titulo], [200, 'Terraza pide la cuenta']);
-    r = await p.visita('POST', '/mandar', { [`servicio/clientes/${L}/llama`]: { que: 'cuenta', cuando: AHORA } });
-    comprobar('insistir antes del minuto lo para la nube, y no suena', [r.status, llego()], [401, {}]);
+    const llama = await p.visita('POST', '/mandar', { [`servicio/clientes/${L}/llama`]: { que: 'cuenta', cuando: AHORA } });
+    comprobar('un comensal pide más y pide la cuenta: entra, y no le suena a nadie', [pide.status, llama.status, llego()], [200, 200, {}]);
 
     /* Un buzón que ya no existe se tira; uno que falla se vuelve a intentar */
-    p.contestaBuzon = url => (url === cel.mesero.url ? 410 : 201);
-    p.datos.servicio.llamadas.servir = { cuando: T, de: 'cocina' }; p.datos.servicio.llamadas.mesero = { cuando: T + 1, de: 'cocina' };
-    await avisar({ que: 'llamada', aQuien: 'mesero' }, 'cocina'); llego();
-    comprobar('el aparato que ya no existe se borra de la lista, y solo ese', Object.keys(p.datos.avisos.mesero), [cel.mesero2.llave]);
+    const otra = n => { p.datos.servicio.comandas['d' + n] = comanda({ id: 'd' + n, items: [{ nombre: 'Sopa', cantidad: 1, estacion: 'cocina' }] }); return avisar({ que: 'comanda', id: 'd' + n }); };
+    p.contestaBuzon = url => (url === cel.cocina.url ? 410 : 201);
+    await otra(1);
+    comprobar('suena en los dos celulares de la cocina', Object.keys(llego()).sort(), ['cocina', 'cocina2']);
+    comprobar('el aparato que ya no existe se borra de la lista, y solo ese', Object.keys(p.datos.avisos.cocina), [cel.cocina2.llave]);
     let veces = 0;
     p.contestaBuzon = () => (++veces === 1 ? 503 : 201);
-    await avisar({ que: 'llamada', aQuien: 'servir' }, 'cocina');
-    comprobar('si el buzón no contesta a la primera, se insiste una vez', [veces, llego().servir.cuerpo], [2, 'Hacen falta cubiertos.']);
+    await otra(2);
+    comprobar('si el buzón no contesta a la primera, se insiste una vez', [veces, llego().cocina2.cuerpo], [2, '1 Sopa']);
 
-    p.datos.avisos.servir[cel.servir.llave].endpoint = 'https://malo.com/buzon'; p.datos.servicio.llamadas.servir.cuando = T + 2;
-    await avisar({ que: 'llamada', aQuien: 'servir' }, 'cocina');
+    p.datos.avisos.cocina[cel.cocina2.llave].endpoint = 'https://malo.com/buzon';
+    await otra(3);
     comprobar('y a un buzón que no es de los conocidos no se le manda nada', p.cuantas('malo.com'), 0);
     p.env.PUSH_PRIVADA = '';
     comprobar('sin la clave de los avisos, lo demás sigue igual', (await avisar({ que: 'comanda', id: 'c3' })).dato, { ok: false, motivo: 'sin-avisos' });
@@ -2136,6 +2131,80 @@ async function probarQueElAparatoCambiaDeManos() {
     comprobar('abrir la pantalla recoge los avisos que quedaron', cerradas, 1);
     await A.apagar(); await A.revisar('mesero');
     comprobar('apagado a mano, se queda apagado', [enviado, A.estado()], [['borra mesero'], 'apagado']);
+}
+
+/** El botón: que nunca se quede muerto, conteste lo que conteste el navegador. */
+async function probarElBotonDeAvisos() {
+    console.log('\n--- El botón de las notificaciones: siempre hay cómo volver a intentarlo ---');
+    const montar = async op => {
+        op = Object.assign({ rol: 'cocina', pagina: 'cocina.html', permiso: 'default', ua: 'Android', boton: true }, op);
+        const guardado = op.guardado || {}, oye = {}, toques = [], dicho = [], enviado = [], preguntas = [], sitio = [];
+        let cadaRato, sus = op.suscrito ? {} : null;
+        const b = op.boton && { hidden: true, dataset: {}, className: '', innerHTML: '', disabled: false, addEventListener: (_, f) => toques.push(f) };
+        const buzon = () => ({ endpoint: 'https://fcm.googleapis.com/1', options: {}, toJSON: () => ({ keys: { p256dh: 'a', auth: 'b' } }), unsubscribe: async () => { sus = null; } });
+        const registro = { pushManager: { getSubscription: async () => sus, subscribe: async () => (sus = buzon()) }, getNotifications: async () => [] };
+        if (sus) sus = buzon();
+        const Notification = { permission: op.permiso, requestPermission: () => new Promise(si => preguntas.push(v => { Notification.permission = v; si(v); })) };
+        const ctx = vm.createContext({
+            console, crypto: globalThis.crypto, TextEncoder, Uint8Array, atob, btoa, Date, JSON, Promise, Notification,
+            setInterval: f => { cadaRato = f; }, setTimeout: (f, ms) => setTimeout(f, ms >= 10000 ? 5 : ms).unref(), confirm: () => true, toast: t => dicho.push(t),
+            window: { PushManager: 1, matchMedia: () => ({ matches: !!op.instalada }) }, location: { pathname: '/menu-carbon/' + op.pagina }, PUSH: { clave: 'AAAA' },
+            navigator: { userAgent: op.ua, serviceWorker: { ready: op.sinAyudante ? new Promise(() => {}) : Promise.resolve(registro) } },
+            document: { hidden: false, addEventListener: (que, f) => { oye[que] = f; }, getElementById: id => id === 'btn-avisos' ? b : { before: () => sitio.push(id) } },
+            localStorage: { getItem: k => guardado[k] || null, setItem: (k, v) => { guardado[k] = v; }, removeItem: k => { delete guardado[k]; } },
+            Sync: { activo: true, rolSesion: () => op.rol, correoSesion: () => 'x', fallo: () => '', avisar: async x => { enviado.push(x.que); return true; },
+                    enviar: async (rama, valor) => { enviado.push((valor ? 'pone ' : 'borra ') + rama.split('/')[1]); return { ok: true }; } }
+        });
+        vm.runInContext(fuente('js/aviso.js'), ctx);
+        const reposa = async () => { for (let i = 0; i < 6; i++) await new Promise(x => setTimeout(x, 4)); };
+        oye.DOMContentLoaded(); await reposa();
+        return { b, dicho, enviado, preguntas, guardado, Notification, sitio, op, reposa, suscrito: () => !!sus, texto: () => (b.innerHTML || '').replace(/<\/?b>/g, '').replace(/<[^>]+>/g, ' ').replace(/ +/g, ' ').trim(),
+            pulsa: async () => { if (!b.disabled) toques.forEach(f => f()); await reposa(); }, rato: async () => { cadaRato(); await reposa(); }, vuelve: async () => { oye.visibilitychange(); await reposa(); } };
+    };
+
+    let c = await montar();
+    comprobar('en la cocina dice qué hacer, encima de los pedidos', [c.b.hidden, /^Pulsa aquí para activar las notificaciones/.test(c.texto()), c.sitio], [false, true, ['tablero']]);
+
+    // Lo que le pasó al gerente: ni permitió ni rechazó
+    await c.pulsa();
+    comprobar('la pregunta sin contestar no deja el botón muerto', [c.b.disabled, c.texto()], [false, 'Toca Permitir en la pregunta que salió ¿No la ves? Pulsa aquí otra vez']);
+    await c.pulsa();
+    comprobar('y pulsarlo pregunta otra vez', c.preguntas.length, 2);
+    c.preguntas[1]('default'); await c.reposa();
+    comprobar('si la cerró, se lo dice y puede seguir', [c.b.disabled, /^Faltó tocar Permitir\. Pulsa aquí otra vez/.test(c.texto())], [false, true]);
+    await c.pulsa(); c.preguntas[2]('granted'); await c.reposa();
+    comprobar('al permitir queda activado, se prueba una vez y se aparta', [c.enviado, c.b.className, c.sitio], [['pone cocina', 'prueba'], 'srv-avisos puesto', ['tablero', 'btn-instalar']]);
+    c.preguntas[0]('granted'); await c.reposa();
+    comprobar('la primera pregunta, que contesta tarde, no lo hace dos veces', c.enviado.length, 2);
+
+    c = await montar(); await c.pulsa(); await c.pulsa(); c.preguntas[0]('granted'); await c.reposa(); await c.rato();
+    comprobar('si solo contesta la primera pregunta, también queda', c.enviado, ['pone cocina', 'prueba']);
+
+    // Chrome la bloquea por su cuenta cuando se cierra varias veces
+    c = await montar({ permiso: 'denied', guardado: { menu_aviso_quiere: '1' } });
+    comprobar('bloqueada: dice los pasos de ese celular, y el botón vive', [c.b.disabled, /Controles del sitio/.test(c.texto()), /Permisos → Notificaciones → Permitir/.test(c.texto()), /se activan solas/.test(c.texto())], [false, true, true, true]);
+    c.Notification.permission = 'granted'; await c.rato();
+    comprobar('al permitirla en los ajustes se activa sola', [c.enviado, c.b.className], [['pone cocina', 'prueba'], 'srv-avisos puesto']);
+    const pasos = [];
+    for (const [ua, instalada] of [['Android', true], ['iPhone', true], ['Windows', false]]) pasos.push((await montar({ permiso: 'denied', ua, instalada })).texto());
+    comprobar('y en cada aparato son otros', [/icono de esta aplicación/.test(pasos[0]), /Ajustes del iPhone/.test(pasos[1]), /izquierda de la dirección/.test(pasos[2])], [true, true, true]);
+
+    c = await montar({ guardado: { menu_aviso_quiere: '1' } });
+    comprobar('si recargó a medias, se acuerda de que faltaba', /^Faltó tocar/.test(c.texto()), true);
+    c = await montar({ permiso: 'granted' }); await c.rato();
+    comprobar('con permiso pero sin haberlo pulsado, no se activa por su cuenta', [c.enviado, /^Pulsa aquí/.test(c.texto())], [[], true]);
+    c = await montar({ permiso: 'granted', sinAyudante: true }); await c.pulsa(); await c.reposa(); await c.reposa();
+    comprobar('si la aplicación no termina de instalarse, no se queda esperando', [c.b.disabled, c.dicho.length, c.enviado], [false, 1, []]);
+
+    // Solo quien hace un plato
+    const ve = [];
+    for (const [rol, pagina] of [['parrilla', 'parrilla.html'], ['mesero', 'cocina.html'], ['servir', 'parrilla.html'], ['gerente', 'cocina.html'], ['gerente', 'parrilla.html'], [null, 'cocina.html']]) ve.push(!(await montar({ rol, pagina })).b.hidden);
+    comprobar('lo ven la parrilla, la cocina y el gerente en esas pantallas; nadie más', ve, [true, false, false, true, true, false]);
+    comprobar('la comanda y la de servir no lo tienen', ['comanda', 'servir', 'cocina', 'parrilla'].map(f => /id="btn-avisos"/.test(fuente(f + '.html'))), [false, false, true, true]);
+    const MIO = { menu_aviso_apunte: JSON.stringify({ rol: 'cocina', nombre: 'x', cuando: Date.now() }) };
+    c = await montar({ rol: 'mesero', pagina: 'comanda.html', boton: false, permiso: 'granted', suscrito: true, guardado: { ...MIO } });
+    const g = await montar({ rol: 'gerente', pagina: 'comanda.html', boton: false, permiso: 'granted', suscrito: true, guardado: { ...MIO } });
+    comprobar('si el mesero toma el celular de la cocina, deja de sonarle; al gerente no', [c.suscrito(), g.suscrito()], [false, true]);
 }
 
 async function probarRecepcionDeAvisos() {
@@ -9118,6 +9187,7 @@ async function main() {
     await probarRecepcionDeAvisos();
     probarPermisosDeAvisos();
     await probarQueElAparatoCambiaDeManos();
+    await probarElBotonDeAvisos();
     await probarQuienPasaPorElPortero();
     await probarLaPuertaDelPortero();
     await probarLosAvisosDelPortero();

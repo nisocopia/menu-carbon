@@ -230,28 +230,22 @@ async function mandar(req, env, ctx, quien) {
     if (!r.ok) return { status: r.status, datos: { error: r.status === 401 ? 'Permission denied' : 'no se pudo' } };
 
     if (estreno) cuentaDe('estreno', quien).van++;
-    ctx.waitUntil(avisarDelComensal(env, rutas).catch(() => {}));
     return { status: 200, datos: { ok: true } };
 }
 
 /* ============================================================
    LOS AVISOS
 
-   Quién se entera de qué, y con qué palabras. Es lo mismo que ya suena
-   en cada pantalla cuando está abierta.
+   Suenan para quien tiene un plato que hacer, y para nadie más: el
+   mesero y el que sirve llevan el celular en la mano.
 
      una comanda nueva o corregida   la parrilla, si lleva algo suyo;
                                      la cocina, si lleva algo que emplatar
-     la cocina o el asador llaman    al que llaman
-     un comensal pide más o llama    el mesero
-     un pedido a domicilio           el mesero
    ============================================================ */
 
 const PANTALLA = {
     parrilla: { destino: 'parrilla.html', icono: 'img/app/parrilla-192.png' },
-    cocina:   { destino: 'cocina.html',   icono: 'img/app/cocina-192.png' },
-    mesero:   { destino: 'comanda.html',  icono: 'img/app/comanda-192.png' },
-    servir:   { destino: 'servir.html',   icono: 'img/app/servir-192.png' }
+    cocina:   { destino: 'cocina.html',   icono: 'img/app/cocina-192.png' }
 };
 
 const LE_TOCA = {
@@ -349,21 +343,6 @@ async function avisar(req, env, ctx) {
         return { status: 200, datos: { ok: true } };
     }
 
-    if (x.que === 'llamada' && (x.aQuien === 'mesero' || x.aQuien === 'servir')) {
-        const r = await suyo('servicio/llamadas/' + x.aQuien);
-        if (r.status) return no(r.status);
-        const l = r.dato;
-        if (!l || Math.abs(Date.now() - l.cuando) > 5 * UN_MINUTO) return { status: 200, datos: { ok: false, motivo: 'ya-no' } };
-        if (yaSeAviso(`llamada ${x.aQuien} ${l.cuando}`)) return { status: 200, datos: { ok: true, repetido: true } };
-        const de = l.de === 'parrilla' ? 'la parrilla' : 'la cocina';
-        ctx.waitUntil(repartir(env, { [x.aQuien]: {
-            titulo: 'Te llaman de ' + de,
-            cuerpo: x.aQuien === 'servir' ? 'Hacen falta cubiertos.' : 'Acércate a ' + de + '.',
-            grupo: 'llamada', vida: 90
-        } }).catch(() => {}));
-        return { status: 200, datos: { ok: true } };
-    }
-
     /* La prueba: a ESE aparato y a los diez segundos, para que dé tiempo
        de apagar la pantalla y guardarlo. Es la única prueba que vale. */
     if (x.que === 'prueba' && PANTALLA[x.rol] && FORMA_ID.test(x.aparato || '')) {
@@ -372,54 +351,13 @@ async function avisar(req, env, ctx) {
         ctx.waitUntil((async () => {
             await new Promise(sigue => setTimeout(sigue, Number(env.ESPERA_PRUEBA || 10000)));
             await repartir(env, { [x.rol]: {
-                titulo: 'Los avisos funcionan', cuerpo: 'Así va a sonar cuando llegue algo para ti.', grupo: 'prueba', vida: 120
+                titulo: 'Los avisos funcionan', cuerpo: 'Así va a sonar cuando entre un pedido.', grupo: 'prueba', vida: 120
             } }, x.aparato);
         })().catch(() => {}));
         return { status: 200, datos: { ok: true } };
     }
 
     return { status: 400, datos: { error: 'por ahi no' } };
-}
-
-/**
- * Lo que acaba de hacer un comensal, para el que atiende el salón.
- *
- * No se repite nada que el comensal haya ESCRITO: a la pantalla de un
- * mesero no le puede salir un mensaje redactado por un desconocido con
- * el icono del local. Cuántos platos y de qué mesa; lo demás, dentro.
- *
- * El primer pedido no avisa: el comensal le está enseñando el código al
- * mesero en ese momento.
- */
-async function avisarDelComensal(env, rutas) {
-    if (!env.PUSH_PRIVADA) return;
-    const cuantos = p => { const n = lista(p && p.items).reduce((s, it) => s + (Number(it.cantidad) || 1), 0); return `${n} ${n === 1 ? 'plato' : 'platos'}`; };
-
-    for (const ruta of Object.keys(rutas)) {
-        const dato = rutas[ruta] || {};
-        const [, pase, que] = /^servicio\/clientes\/([^/]+)\/(pedido|llama)$/.exec(ruta) || [];
-        let aviso = null;
-        if (que) {
-            const donde = await dondeEstaElPase(env, pase);
-            aviso = que === 'pedido'
-                ? { titulo: donde + ' quiere pedir más', cuerpo: cuantos(rutas['pedidosqr/' + dato.codigo]) + ' por aceptar.' }
-                : { titulo: donde + (dato.que === 'cuenta' ? ' pide la cuenta' : ' te llama'), cuerpo: 'Desde su celular.' };
-        } else if (ruta.startsWith('domicilio/pedidos/')) {
-            aviso = { titulo: 'Pedido a domicilio', cuerpo: cuantos(dato) + ' por aceptar.' };
-        }
-        if (aviso) await repartir(env, { mesero: { ...aviso, grupo: 'mesas', vida: 900 } });
-    }
-}
-
-/** El pase lleva a su primer pedido, y ese a la mesa en que lo apuntó el mesero. */
-async function dondeEstaElPase(env, pase) {
-    try {
-        const codigo = await leer(env, `pases/${pase}/codigo`);
-        const p = codigo && await leer(env, 'pedidosqr/' + codigo);
-        if (p && p.mesaFinal) return await nombreMesa(env, p.mesaFinal);
-        if (p && p.tipo === 'llevar') return 'Un pedido para llevar';
-    } catch (e) { /* se avisa igual */ }
-    return 'Una mesa';
 }
 
 /* ------------------------------------------------------------

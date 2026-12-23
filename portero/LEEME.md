@@ -6,7 +6,8 @@ en la puerta de la nube y hace dos cosas:
 1. **Los comensales pasan por él.** Su celular no tiene cuenta, así que antes
    la nube tenía que contestarle a cualquiera. Ahora solo le contesta al
    personal y al portero.
-2. **Manda los avisos** que hacen sonar un celular guardado.
+2. **Manda los avisos** que hacen sonar el celular guardado de la parrilla y
+   el de la cocina cuando entra un pedido.
 
 **Lo del local no pasa por aquí.** La comanda, la parrilla, la cocina y el
 panel van directo a la nube con su cuenta. Si el portero se cae, o alguien le
@@ -49,6 +50,10 @@ Y para que empiece a usarse, **en este orden**:
 Al revés no: con las reglas nuevas y la página vieja, los comensales no
 podrían ver los agotados ni pedir. Entre un paso y el otro todo funciona,
 menos los avisos.
+
+**Si después se cambia algo del portero**, se sube con `npx wrangler deploy` dentro
+de `portero/`: conserva las claves. `montar.js` es solo para la primera vez, porque
+crea otra cuenta.
 
 ## Las claves
 

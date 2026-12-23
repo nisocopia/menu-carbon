@@ -150,9 +150,9 @@ avisar con el celular guardado.
 | Pasa esto | Le suena a |
 |---|---|
 | Un pedido nuevo o corregido | la **parrilla**, si lleva algo suyo; la **cocina**, si lleva algo que emplatar |
-| La cocina o la parrilla tocan la campana | el **mesero**, o el que **sirve** |
-| Un comensal pide más, llama o pide la cuenta | el **mesero** |
-| Entra un pedido a domicilio | el **mesero** |
+
+A nadie más: solo a quien tiene un plato que hacer. Lo que piden los comensales y la
+campana salen en la pantalla del mesero, como siempre.
 
 Anular un pedido no avisa: funciona como siempre. Si hay varios esperando se
 juntan en un solo aviso que dice cuántos son, y al abrir la pantalla se quitan.
@@ -169,10 +169,15 @@ pantalla encendida; el aviso es para cuando no lo está.
 
 ### Apuntar un celular
 
-Se abre la pantalla, se entra con la cuenta, y sale un botón amarillo:
-**"Avisarme aunque esté guardado"**. Hay que tocarlo — la página no puede
-preguntar sola, porque Chrome le contesta que no automáticamente y ese
-"no" ya no se deshace sin ir a los ajustes del sistema.
+Se abre la parrilla o la cocina, se entra con la cuenta, y encima de los pedidos sale
+un botón amarillo: **"Pulsa aquí para activar las notificaciones"**. Hay que tocarlo —
+la página no puede preguntar sola, porque Chrome le contesta que no automáticamente y
+ese "no" ya no se deshace sin ir a los ajustes del sistema.
+
+**Si la pregunta se cierra sin contestar** no pasa nada: el botón lo dice y vuelve a
+preguntar. Pero si se cierra varias veces, **Chrome la bloquea por su cuenta** unos
+días, y desde la página ya no hay cómo preguntar. Entonces el botón enseña los pasos
+para permitirlas en ese aparato, y en cuanto se permiten se activan solas.
 
 **Y en cuanto se acepta, se prueba:** a los diez segundos llega uno. Hay que apagar
 la pantalla y guardarlo; si suena así, funciona. Para repetirlo, se quita y se pone.
@@ -186,7 +191,7 @@ la pantalla y guardarlo; si suena así, funciona. Para repetirlo, se quita y se 
 
 Cada aparato queda apuntado **bajo el papel de quien entró**. Si en el mismo celular
 entra otra persona, cambia solo; al salir de la cuenta, deja de recibir. El gerente
-recibe lo de la última pantalla que abrió.
+recibe lo de la última de las dos pantallas que abrió.
 
 ### Por qué está escrito a mano
 
