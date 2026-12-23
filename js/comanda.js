@@ -27,6 +27,7 @@ let refActual    = null;
 let nombreLlevar = '';       // lo que se está escribiendo en "nombre del pedido"
 
 let borrador    = [];        // la tanda que se está armando
+let escritoDesde = 0;        // si lo escrito es de antes y no se envió, de cuándo
 let editando    = null;      // uid del ítem abierto en la hoja de modificar
 let separado    = null;      // { de, uid } si la hoja separó un plato de su fila
 let editandoTanda = null;    // { id, modo, permiso } cuando se está corrigiendo una tanda ya enviada
@@ -171,17 +172,27 @@ function ajustarSegunPermiso() {
 
 function pintarRed() {
     const el = $('red');
-    const faltan = Servicio.pendientes();
+    const enCola = Servicio.pendientes();
+    /* Se cuentan los pedidos, que es lo que preocupa. Cada uno lleva detrás
+       su mesa y su cuenta, y tres pedidos salían como "6 sin enviar". */
+    const pedidos = Servicio.sinLlegar().filter(x => x.como === 'en-camino').length;
+    const faltan = Servicio.atascado() ? pedidos || enCola : 0;
 
-    if (faltan) {
-        el.className = 'srv-red caido';
-        el.innerHTML = `<i class="fas fa-triangle-exclamation"></i> ${faltan} sin enviar`;
-    } else {
-        el.className = 'srv-red ok';
-        el.innerHTML = `<i class="fas fa-circle"></i>`;
-    }
+    el.className = 'srv-red ' + (faltan ? 'caido' : enCola ? 'saliendo' : 'ok');
+    poner(el, faltan ? `<i class="fas fa-triangle-exclamation"></i> ${faltan} sin enviar`
+            : enCola ? 'enviando…'
+            : `<i class="fas fa-circle"></i>`);
 
     pintarAlarma(faltan);
+}
+
+/* Las mesas y los avisos se repasan cada segundo o dos. Volver a escribir
+   lo mismo cambia el botón a mitad de un clic, y con ratón ese clic se
+   pierde sin que pase nada en la pantalla. */
+function poner(el, html) {
+    if (el._puesto === html) return;
+    el._puesto = html;
+    el.innerHTML = html;
 }
 
 /**
@@ -200,18 +211,18 @@ function pintarAlarma(faltan) {
     caja.hidden = false;
 
     if (faltan) {
-        caja.innerHTML = `
+        poner(caja, `
             <strong><i class="fas fa-triangle-exclamation"></i> ${faltan} sin enviar</strong>
             <span>${Servicio.porQueNoSale() || 'Sin detalle todavía.'}</span>
             ${quien ? `<small>Entraste como ${quien}</small>` : ''}
-            <small>Lo que anotaste no se pierde: sale solo en cuanto se resuelva.</small>`;
+            <small>Lo que anotaste no se pierde: sale solo en cuanto se resuelva.</small>`);
         return;
     }
 
     /* Lo que la nube rechazó ya no se reintenta y no traba lo demás,
        pero tampoco se tira sin que nadie lo vea. */
     const cuales = Servicio.detalleApartado().slice(0, 6).join(' · ');
-    caja.innerHTML = `
+    poner(caja, `
         <strong><i class="fas fa-ban"></i> ${rechazadas} que la nube rechaza</strong>
         <span>No van a salir con esta cuenta. Casi siempre son de cuando
               este celular se usó con otro correo.</span>
@@ -220,7 +231,7 @@ function pintarAlarma(faltan) {
         <span class="srv-alarma-btns">
             <button data-rechazadas="descartar">Descartar</button>
             <button data-rechazadas="reintentar">Reintentar</button>
-        </span>`;
+        </span>`);
 }
 
 function resolverRechazadas(que) {
@@ -231,6 +242,186 @@ function resolverRechazadas(que) {
                  `y hay que volver a anotarlo.`)) return;
     Servicio.descartarApartado();
     toast('Descartado');
+}
+
+/* ============================================================
+   2b. NINGÚN PEDIDO SE QUEDA POR EL CAMINO SIN QUE SE SEPA
+
+   El rojito de arriba se ve si uno está mirando, y con una mesa delante
+   nadie mira ahí. Un pedido que no llegó se descubría a los diez
+   minutos, cuando el cliente preguntaba por él.
+
+   Aquí se vigilan los tres sitios donde se puede quedar uno:
+
+     · escrito y nunca enviado
+     · enviado, y la nube todavía no lo tiene (o no lo quiso)
+     · en la nube, y la pantalla que lo cocina no contesta
+
+   y se dice con un cartel que no se quita solo, con sonido y vibración,
+   hasta que se arregle o el mesero conteste que ya fue a avisar.
+   ============================================================ */
+
+const TARDA_EN_SALIR = 8000;      // lo normal es menos de un segundo
+const TARDA_EN_VERSE = 40000;     // la pantalla de la cocina contesta en uno o dos
+const TARDA_OLVIDADO = 60000;     // escrito, sin enviar, y el mesero ya en otra cosa
+const VUELVE_A_SONAR = 15000;
+const DE_OTRO_DIA    = 6 * 3600000;   // un rechazo así de viejo ya no le urge a nadie
+
+let cajaNoLlego  = null;
+let ultimoPitido = 0;
+let despierto    = null;
+const yaLoSabe   = new Set();     // el mesero tocó "Ya avisé"
+const yaPito     = new Set();
+const faltaban   = new Map();     // clave -> código, para decir cuándo llegó
+
+/** Con qué nombre se guarda lo escrito en una cuenta. */
+const claveDe = r => !r ? '' : r.mesa ? 'm' + r.mesa : r.sesion ? 's' + r.sesion : 'llevar';
+
+const refDe = clave => clave === 'llevar' ? { nuevoLlevar: true }
+    : clave[0] === 'm' ? { mesa: Number(clave.slice(1)) } : { sesion: clave.slice(1) };
+
+function loQueNoHaLlegado() {
+    const cosas = [];
+    const codigo = c => esc(c.codigo || Servicio.codigoDe(c));
+
+    Servicio.sinLlegar().forEach(({ comanda: c, como }) => {
+        if (como === 'rechazada') {
+            if (Servicio.ahora() - c.creado > DE_OTRO_DIA) return;      // queda en el aviso rojo de arriba
+            cosas.push({ clave: 'r:' + c.id, codigo: codigo(c),
+                uno: 'NO LLEGÓ a la cocina', varios: 'pedidos NO LLEGARON a la cocina',
+                detalle: 'La nube no lo aceptó. Avisa de palabra o vuelve a anotarlo.' });
+        } else if (Servicio.ahora() - c.creado > TARDA_EN_SALIR) {
+            cosas.push({ clave: 'e:' + c.id, codigo: codigo(c),
+                uno: 'TODAVÍA NO LLEGA a la cocina', varios: 'pedidos TODAVÍA NO LLEGAN a la cocina',
+                detalle: 'Sigue intentando solo: no cierres esta página. Mientras tanto, avisa de palabra.' });
+        }
+    });
+
+    Servicio.sinRecibir(TARDA_EN_VERSE).forEach(({ comanda: c, pantallas }) => {
+        const quien = pantallas.map(p => p === 'asador' ? 'la parrilla' : 'la cocina').join(' y ');
+        cosas.push({ clave: 'p:' + c.id, codigo: codigo(c),
+            uno: `no lo han visto en ${quien}`, varios: `pedidos que no han visto en ${quien}`,
+            detalle: 'La nube sí lo tiene, pero esa pantalla no contesta. Avisa de palabra y que la revisen.' });
+    });
+
+    const escritos = Servicio.getEscritos();
+    const delante = !$('vista-mesa').hidden ? claveDe(refActual) : '';
+    Object.keys(escritos).forEach(k => {
+        const e = escritos[k];
+        if (k === delante || Date.now() - e.cuando < TARDA_OLVIDADO) return;
+        const n = e.items.reduce((s, it) => s + it.cantidad, 0);
+        const donde = k === 'llevar' ? 'Para llevar' + (e.nombre ? ' de ' + e.nombre : '') : Servicio.nombreDeCuenta(refDe(k));
+        cosas.push({ clave: 'b:' + k + e.cuando, unaVez: true, escrito: k,
+            uno: `${esc(donde)}: NO enviaste el pedido`,
+            detalle: `Quedó escrito con ${n === 1 ? '1 plato' : n + ' platos'}, pero no lo enviaste.` });
+    });
+    return cosas;
+}
+
+function vigilarLlegada() {
+    if (!$('lock').hidden) return;            // todavía no ha entrado nadie
+    const cosas = loQueNoHaLlegado();
+
+    // Lo que faltaba y ya llegó también se dice: alguien lo está esperando
+    const siguen = new Set(cosas.map(x => x.clave));
+    faltaban.forEach((codigo, clave) => {
+        if (siguen.has(clave)) return;
+        faltaban.delete(clave);
+        yaLoSabe.delete(clave);
+        const c = Servicio.getComandas()[clave.slice(2)];
+        if (c && c.estado !== 'anulado' && Servicio.comoSalio(c.id) === 'salio') toast((c.codigo || '') + ' ya llegó');
+    });
+    cosas.forEach(x => { if (!x.escrito) faltaban.set(x.clave, x.codigo); });
+
+    const faltan = cosas.filter(x => !yaLoSabe.has(x.clave));
+    pintarNoLlego(faltan);
+    noDormirse(Servicio.sinLlegar().some(x => x.como === 'en-camino'));
+
+    const suenan = faltan.filter(x => !x.unaVez || !yaPito.has(x.clave));
+    if (!suenan.length || Date.now() - ultimoPitido < VUELVE_A_SONAR) return;
+    ultimoPitido = Date.now();
+    suenan.forEach(x => yaPito.add(x.clave));
+    vibrarSiSePuede([400, 150, 400, 150, 400]);
+    if (typeof Llamada !== 'undefined' && Llamada.sonar) Llamada.sonar();
+}
+
+function pintarNoLlego(faltan) {
+    if (!cajaNoLlego) {
+        if (!faltan.length || !document.body) return;
+        cajaNoLlego = document.createElement('div');
+        cajaNoLlego.className = 'nollego';
+        document.body.appendChild(cajaNoLlego);
+    }
+    cajaNoLlego.hidden = !faltan.length;
+
+    /* A todos los que les pasa lo mismo, juntos y con un solo botón. Con
+       el wifi caído diez minutos se acumulan, y uno por uno taparían la
+       pantalla en la que hay que seguir anotando. */
+    const grupos = new Map();
+    faltan.forEach(x => {
+        const cual = x.escrito ? x.clave : x.uno;
+        grupos.set(cual, (grupos.get(cual) || []).concat(x));
+    });
+
+    const carta = juntos => {
+        const x = juntos[0];
+        const varios = juntos.length > 1;
+        return `
+        <div class="nollego-uno ${x.escrito ? 'escrito' : ''}">
+            <strong><i class="fas fa-triangle-exclamation"></i>
+                ${varios ? juntos.length + ' ' + x.varios : x.escrito ? x.uno : `${x.codigo} ${x.uno}`}</strong>
+            ${varios ? `<span>${juntos.map(y => y.codigo).join(' &nbsp;·&nbsp; ')}</span>` : ''}
+            <span>${x.detalle}</span>
+            <div class="nollego-btns">${x.escrito
+                ? `<button data-escrito-borrar="${esc(x.escrito)}">Borrarlo</button>
+                   <button class="fuerte" data-escrito-abrir="${esc(x.escrito)}">Abrirlo</button>`
+                : `<button class="fuerte" data-ya-avise="${esc(juntos.map(y => y.clave).join(' '))}">Ya avisé de palabra</button>`}
+            </div>
+        </div>`;
+    };
+    poner(cajaNoLlego, [...grupos.values()].map(carta).slice(0, 3).join(''));
+}
+
+/* Vibrar solo se puede después de que alguien tocó la pantalla; antes, el
+   navegador lo bloquea y lo anota como error. */
+function vibrarSiSePuede(patron) {
+    try {
+        const tocado = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+        if (tocado && navigator.vibrate) navigator.vibrate(patron);
+    } catch (e) {}
+}
+
+/** Un celular dormido no reintenta ni suena: mientras falte algo por salir, no se apaga. */
+async function noDormirse(haceFalta) {
+    if (!haceFalta) { if (despierto) { despierto.release().catch(() => {}); despierto = null; } return; }
+    if (despierto || typeof navigator === 'undefined' || !navigator.wakeLock || document.hidden) return;
+    try {
+        despierto = await navigator.wakeLock.request('screen');
+        despierto.addEventListener('release', () => { despierto = null; });
+    } catch (e) { despierto = null; }
+}
+
+/** Guarda lo que hay escrito en esta cuenta, para que salir de ella no lo borre. */
+function guardarEscrito() {
+    if (!refActual || editandoTanda) return;
+    Servicio.guardarEscrito(claveDe(refActual), borrador.length
+        ? { items: borrador, nombre: refActual.nuevoLlevar ? nombreLlevar : '' } : null);
+}
+
+/** Lo que quedó escrito y sin enviar en esta cuenta, de vuelta a la pantalla. */
+function recuperarEscrito() {
+    const e = Servicio.getEscritos()[claveDe(refActual)];
+    borrador = e ? e.items : [];
+    escritoDesde = e ? e.cuando : 0;
+    return e;
+}
+
+function borrarEscrito(clave) {
+    Servicio.guardarEscrito(clave, null);
+    if (clave === claveDe(refActual) && !editandoTanda) { borrador = []; escritoDesde = 0; }
+    if (!$('vista-mesa').hidden) pintarMesa();
+    if (!$('vista-mesas').hidden) pintarMesas();
+    vigilarLlegada();
 }
 
 /* ============================================================
@@ -931,13 +1122,7 @@ function avisarDesdeLasMesas() {
     const nuevas = cosas.filter(c => !yaSonoDeLaMesa.has(c.clave));
     if (!nuevas.length) return;
     nuevas.forEach(c => yaSonoDeLaMesa.add(c.clave));
-    /* Vibrar solo se puede después de que alguien tocó la pantalla; antes,
-       el navegador lo bloquea y lo anota como error. Para entonces el
-       sonido y el cartel ya avisan. */
-    try {
-        const tocado = !navigator.userActivation || navigator.userActivation.hasBeenActive;
-        if (tocado && navigator.vibrate) navigator.vibrate([200, 100, 200]);
-    } catch (e) {}
+    vibrarSiSePuede([200, 100, 200]);
     if (typeof Llamada !== 'undefined' && Llamada.sonar) Llamada.sonar();
 }
 
@@ -999,6 +1184,11 @@ function pintarDomicilioResuelto(p) {
 
 function pintarMesas() {
     const html = [];
+    // Las que tienen algo que no ha salido de este celular, escrito o enviado
+    const escritos = Servicio.getEscritos();
+    const enCamino = new Set(Servicio.sinLlegar().map(x => x.comanda.mesa));
+    const falta = n => escritos['m' + n] || enCamino.has(n)
+        ? '<span class="mesa-falta">sin enviar</span>' : '';
 
     Servicio.mesasALaVista().forEach(({ n, nombre, conNombre }) => {
         const sesion = Servicio.sesionDeMesa(n);
@@ -1016,12 +1206,12 @@ function pintarMesas() {
                 <span class="mesa-num ${conNombre ? 'nombre' : ''}">${esc(nombre)}</span>
                 ${ocupada
                     ? `<span class="mesa-saldo">${money(cuenta.saldo)}</span>
-                       <span class="mesa-tiempo">${desde} min</span>`
-                    : `<span class="mesa-libre">libre</span>`}
+                       ${falta(n) || `<span class="mesa-tiempo">${desde} min</span>`}`
+                    : falta(n) || `<span class="mesa-libre">libre</span>`}
             </button>`);
     });
 
-    $('mesas-grid').innerHTML = html.join('');
+    poner($('mesas-grid'), html.join(''));
     pintarLlevar();
 }
 
@@ -1039,9 +1229,9 @@ function pintarLlevar() {
     if (!cont) return;
 
     const abiertos = Servicio.llevarAbiertos();
-    if (!abiertos.length) { cont.innerHTML = ''; return; }
+    if (!abiertos.length) { poner(cont, ''); return; }
 
-    cont.innerHTML = `
+    poner(cont, `
         <h2 class="llevar-titulo">
             <i class="fas fa-bag-shopping"></i>
             ${abiertos.length} para llevar sin cobrar
@@ -1057,7 +1247,7 @@ function pintarLlevar() {
                     <span class="llevar-tiempo">${desde} min</span>
                 </button>`;
             }).join('')}
-        </div>`;
+        </div>`);
 }
 
 /* ============================================================
@@ -1066,17 +1256,17 @@ function pintarLlevar() {
 
 function abrirCuenta(nueva) {
     refActual = nueva;
-    borrador = [];
     editandoTanda = null;
+    const escrito = recuperarEscrito();
     if (nueva.nuevoLlevar) {
-        nombreLlevar = '';
+        nombreLlevar = escrito ? escrito.nombre || '' : '';
         /* Y el campo también. Se vaciaba lo que la pantalla recordaba,
            pero no lo que se veía escrito: al empezar un segundo pedido
            para llevar el campo seguía diciendo "Carlos" —con el botón
            pidiendo el nombre igual— y lo que se tecleara se pegaba
            detrás. El pedido de Luis salía a nombre de "CarlosLuis". */
         const campo = $('nombre-llevar');
-        if (campo) campo.value = '';
+        if (campo) campo.value = nombreLlevar;
     }
 
     mostrarVista('mesa');
@@ -1156,9 +1346,7 @@ function previaHtml(c) {
         <div class="previa ${c.estado === 'entregado' ? 'entregada' : ''}">
             <div class="previa-top">
                 <strong>${c.codigo || Servicio.codigoDe(c)}</strong>
-                <span class="previa-estado">
-                    ${c.estado === 'entregado' ? 'Entregado' : c.sacado ? 'Ya salió' : 'En preparación'}
-                </span>
+                <span class="previa-estado">${estadoDeTanda(c)}</span>
             </div>
             <div class="previa-items">${Servicio.agrupar(c.items).map(lineaCorta).join(' · ')}</div>
             ${menestraPrevia(c)}
@@ -1182,6 +1370,20 @@ function previaHtml(c) {
                         ? `<span class="previa-nopuede">${anular.motivo}</span>` : '')}
             </div>
         </div>`;
+}
+
+/** Por dónde va: si ya salió de este celular, y qué pantallas dijeron que la tienen. */
+function estadoDeTanda(c) {
+    const salio = Servicio.comoSalio(c.id);
+    if (salio === 'rechazada') return '<b class="falta">NO LLEGÓ a la cocina</b>';
+    if (salio === 'en-camino') return Servicio.atascado() ? '<b class="falta">Sin enviar</b>' : 'Enviando…';
+    if (c.estado === 'entregado') return 'Entregado';
+    if (c.sacado) return 'Ya salió';
+
+    const tienen = [['asador', 'parrilla'], ['cocina', 'cocina']]
+        .filter(([p]) => (c.recibida || {})[p])
+        .map(([, nombre]) => `<i class="fas fa-check"></i> ${nombre}`);
+    return 'En preparación' + (tienen.length ? ` <span class="visto">${tienen.join(' ')}</span>` : '');
 }
 
 /**
@@ -1503,6 +1705,7 @@ function tarrinaDelBorrador() {
 }
 
 function pintarBorrador() {
+    guardarEscrito();
     const cont = $('borrador');
     const tarrina = tarrinaDelBorrador();
 
@@ -1535,6 +1738,12 @@ function pintarBorrador() {
                 <div class="editando-cambio">
                     <i class="fas fa-triangle-exclamation"></i> <span>${editandoTanda.aviso}</span>
                 </div>` : ''}` : ''}
+        ${escritoDesde && !editandoTanda ? `
+            <div class="editando-cambio">
+                <i class="fas fa-triangle-exclamation"></i>
+                <span>Esto quedó escrito a las ${horaCorta(escritoDesde)} y <b>no se ha enviado</b>.
+                    <button class="escrito-borrar" data-escrito-borrar="${esc(claveDe(refActual))}">Borrarlo</button></span>
+            </div>` : ''}
         <h2 class="borrador-titulo">${editandoTanda ? 'Cómo queda la tanda' : 'Esta tanda'}</h2>
         ${borrador.map(bitemHtml).join('')}
         ${filaMenestraMesa()}
@@ -2360,7 +2569,7 @@ const llevaCuenta = () => !editandoTanda || editandoTanda.modo === 'todo' || edi
 function cancelarEdicion() {
     if (guardando) return;
     editandoTanda = null;
-    borrador = [];
+    recuperarEscrito();
     pintarMesa();
 }
 
@@ -2552,7 +2761,7 @@ async function guardarEdicion(dicha) {
     if (nueva)    dicho.push((nueva.codigo || '') + ' a la cola');
 
     editandoTanda = null;
-    borrador = [];
+    recuperarEscrito();
     pintarMesa();
     toast(dicho.length ? dicho.join(' · ') : 'Sin cambios');
 }
@@ -2682,6 +2891,7 @@ async function enviar() {
     if (!aMandar.length) {
         avisarRecorte(recortes, false);
         borrador = [];
+        escritoDesde = 0;
         pintarMesa();
         return;
     }
@@ -2708,6 +2918,10 @@ async function enviar() {
         origen: 'mesero',
         menestra: laDeLaMesa
     });
+
+    // Ya no está "escrito y sin enviar": de aquí en adelante lo lleva la cola
+    Servicio.guardarEscrito(claveDe(refActual), null);
+    escritoDesde = 0;
 
     // El pedido para llevar ya tiene cuenta propia: se sigue trabajando
     // sobre ella, para poder agregarle otra tanda o cobrarla sin salir.
@@ -3035,7 +3249,7 @@ function conectarEventos() {
     // El botón de enviar aparece en cuanto hay nombre, sin tocar nada más
     const campoNombre = $('nombre-llevar');
     if (campoNombre) {
-        campoNombre.addEventListener('input', e => { nombreLlevar = e.target.value; pintarPie(); });
+        campoNombre.addEventListener('input', e => { nombreLlevar = e.target.value; pintarPie(); guardarEscrito(); });
         campoNombre.addEventListener('keydown', e => {
             if (e.key === 'Enter' && nombreLlevar.trim()) { e.preventDefault(); enviar(); }
         });
@@ -3094,6 +3308,13 @@ function conectarEventos() {
         if (t.closest('[data-rev-reintentar]')) return abrirCodigo._reintentar && abrirCodigo._reintentar();
         const domi = t.closest('[data-domi]');
         if (domi) { const [enlace, id] = domi.dataset.domi.split('|'); return abrirDomicilioRevision(enlace, id); }
+
+        const avise = t.closest('[data-ya-avise]');
+        if (avise) { avise.dataset.yaAvise.split(' ').forEach(k => yaLoSabe.add(k)); vigilarLlegada(); return; }
+        const borrar = t.closest('[data-escrito-borrar]');
+        if (borrar) { borrarEscrito(borrar.dataset.escritoBorrar); return; }
+        const abrir = t.closest('[data-escrito-abrir]');
+        if (abrir) { abrirCuenta(refDe(abrir.dataset.escritoAbrir)); vigilarLlegada(); return; }
 
         const mesa = t.closest('[data-mesa]');
         if (mesa) return verMesa(Number(mesa.dataset.mesa));
@@ -3310,8 +3531,16 @@ function iniciar() {
     conectarEventos();
     guardarSitioAlPie();
     pintarRed();
-    setInterval(pintarRed, 4000);
+    setInterval(pintarRed, 1000);
+    setInterval(vigilarLlegada, 2000);
     setInterval(contarHaciaAtras, 1000);
+
+    // Cerrar la página con un pedido dentro es dejarlo encerrado en este celular
+    window.addEventListener('beforeunload', e => {
+        if (!Servicio.sinLlegar().some(x => x.como === 'en-camino')) return;
+        e.preventDefault();
+        e.returnValue = '';
+    });
 
     if (Sync.activo && Sync.haySesion()) abrirApp();
     else if (!Sync.activo) {

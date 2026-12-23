@@ -226,6 +226,9 @@
     animation: latir 1.1s ease-in-out infinite;
 }
 
+/* Está saliendo: es lo normal y dura un momento, no hay que alarmar */
+.srv-red.saliendo { color: #ffd54f; }
+
 @keyframes latir {
     0%, 100% { opacity: 1; }
     50%      { opacity: 0.45; }
@@ -275,6 +278,15 @@
 .mesa.ocupada .mesa-num { color: #FFC107; }
 .mesa-saldo { font-size: 0.95rem; font-weight: 600; }
 .mesa-tiempo { font-size: 0.68rem; color: #999; }
+/* Algo de esa mesa sigue en este celular y la cocina no lo tiene */
+.mesa-falta {
+    background: #c62828;
+    border-radius: 8px;
+    color: #fff;
+    font-size: 0.66rem;
+    font-weight: 700;
+    padding: 2px 6px;
+}
 
 .btn-llevar {
     width: 100%;
@@ -393,7 +405,9 @@
 }
 
 .previa-top strong { font-size: 0.95rem; }
-.previa-estado { font-size: 0.7rem; color: #888; }
+.previa-estado { font-size: 0.7rem; color: #888; text-align: right; }
+.previa-estado .falta { color: #ff6e6e; font-size: 0.78rem; }
+.previa-estado .visto { color: #66bb6a; margin-left: 4px; white-space: nowrap; }
 .previa-items { font-size: 0.8rem; color: #aaa; }
 
 /* La menestra con la que salió la tanda, para repetírsela a la mesa. Lo
@@ -2793,6 +2807,56 @@ body.hay-nuevo::after {
 
 /* El cartel cuando el mesero está en otra pantalla. Arriba y no abajo:
    abajo está el de la cocina, y los dos a la vez se taparían. */
+/* Un pedido que no llegó. Encima de todo y sin irse solo: es lo único que
+   de verdad no puede esperar a que alguien lo mire. */
+.nollego[hidden] { display: none; }
+.nollego {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    top: 66px;
+    z-index: 9750;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.nollego-uno {
+    background: #b71c1c;
+    border: 2px solid #ff8a80;
+    border-radius: 14px;
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.6);
+    color: #fff;
+    line-height: 1.35;
+    padding: 12px 14px;
+}
+.nollego-uno.escrito { background: #4a3200; border-color: #ffc107; }
+.nollego-uno strong { display: block; font-size: 1.02rem; }
+.nollego-uno span { display: block; font-size: 0.86rem; margin: 4px 0; }
+.nollego-btns { display: flex; gap: 8px; margin-top: 10px; }
+.nollego-btns button {
+    flex: 1;
+    background: rgba(0, 0, 0, 0.3);
+    border: 1px solid rgba(255, 255, 255, 0.5);
+    border-radius: 9px;
+    color: #fff;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-weight: 700;
+    min-height: 44px;
+}
+.nollego-btns button.fuerte { background: #fff; color: #222; }
+.escrito-borrar {
+    background: none;
+    border: 1px solid currentColor;
+    border-radius: 7px;
+    color: inherit;
+    cursor: pointer;
+    font: inherit;
+    margin-left: 6px;
+    padding: 4px 10px;
+}
+
 .mesapide-caja[hidden] { display: none; }
 .mesapide-caja {
     position: fixed;

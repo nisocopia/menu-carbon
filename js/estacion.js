@@ -520,6 +520,8 @@ function abrirApp() {
 function alLlegarDatos() {
     const aviso = revisarNovedades();
     pintar();
+    // Y se contesta "ya la tengo": el mesero sabe así que se vio aquí
+    Servicio.acusarRecibo(ESTACION);
     return aviso;
 }
 
@@ -556,7 +558,7 @@ function pintarRed() {
     const el = $('red');
     if (!el) return;
 
-    const faltan = Servicio.pendientes();
+    const faltan = Servicio.atascado() ? Servicio.pendientes() : 0;
 
     /* Que no esté llegando nada es lo peor que le puede pasar a esta
        pantalla: se ve igual de vacía que cuando no hay pedidos, y el
@@ -1333,6 +1335,7 @@ function iniciarEstacion(cual) {
             if (document.hidden) return;
             desbloquear();
             mantenerPantallaViva();
+            Servicio.acusarRecibo(ESTACION);
         });
 
         /* El reloj de cada tarjeta tiene que avanzar aunque no entre nada.

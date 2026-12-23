@@ -289,12 +289,18 @@ Envíalo para la **mesa 6** y, antes de que el mesero lo escanee, toca
 - [ ] Arriba sale en rojo **"1 sin enviar"**, parpadeando
 - [ ] El aviso dice "enviando…" y a los dos o tres segundos **"anotado — SIN
       RED"**; no dice "enviado"
+- [ ] A los 8 segundos sale un **cartel rojo**, suena y vibra: *"M2 · …
+      TODAVÍA NO LLEGA a la cocina"*
+- [ ] Manda otro a la mesa 3: el cartel los junta, *"2 pedidos TODAVÍA NO
+      LLEGAN"*, y se puede seguir anotando debajo
+- [ ] Toca **Ya avisé de palabra**: el cartel se quita y deja de sonar, pero
+      arriba sigue en rojo
 - [ ] Al asador **no** le llegó (correcto: todavía no salió)
 
 **Vuelve a poner el wifi.** Sin recargar nada:
 
-- [ ] El rojo se apaga solo en unos segundos
-- [ ] El pedido aparece en el asador
+- [ ] El rojo se apaga solo en unos segundos y dice *"… ya llegó"*
+- [ ] El pedido aparece en el asador, **una sola vez**
 
 Ahora al revés: **quítale el wifi al celular de la cocina** y espera medio
 minuto.
@@ -304,6 +310,26 @@ minuto.
 
 Esto último es lo que más me importa que veas: una pantalla de cocina
 desconectada se ve igual de vacía que una sin pedidos. Tiene que gritarlo.
+
+## 9b. Que ningún pedido se quede por el camino
+
+**Que la cocina diga que lo tiene.** Con la parrilla y la cocina abiertas,
+cada una con su cuenta, manda un almuerzo a la mesa 2:
+
+- [ ] En la mesa, la tanda dice **"En preparación ✓ parrilla ✓ cocina"** a los
+      uno o dos segundos
+
+**Nadie lo está mirando.** Cierra la parrilla y manda otro a la mesa 3:
+
+- [ ] A los 40 segundos: *"M3 · … no lo han visto en la parrilla"*, con sonido
+- [ ] Abre la parrilla: el pedido está ahí y el cartel se quita solo
+
+**Escrito y sin enviar.** En la mesa 4 pon dos platos y vuelve a las mesas
+**sin tocar Enviar**:
+
+- [ ] La mesa 4 dice **"sin enviar"**
+- [ ] Al minuto: *"Mesa 4: NO enviaste el pedido"*, con **Borrarlo** y **Abrirlo**
+- [ ] **Abrirlo** trae los dos platos tal como estaban; envíalo y todo se quita
 
 ---
 

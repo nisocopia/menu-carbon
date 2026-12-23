@@ -35,7 +35,8 @@ const Servicio = (() => {
         conta:    NS + 'contabilidad',// el resumen por día, que no se borra nunca
         gastos:   NS + 'gastos',      // lo comprado: mercado, carne, carbón, gas
         cierres:  NS + 'cierres',     // con qué tandas cerró ESTE celular cada cuenta
-        revisar:  NS + 'por_revisar'  // cuentas que mirar en cuanto lleguen las mesas
+        revisar:  NS + 'por_revisar', // cuentas que mirar en cuanto lleguen las mesas
+        escritos: NS + 'escritos'     // pedidos a medio escribir, que nadie ha enviado
     };
 
     /* Un dispositivo puede quedarse sin nube (sync.js no cargó o el
@@ -181,16 +182,22 @@ const Servicio = (() => {
        ALMACÉN LOCAL
        ============================================================ */
 
+    /* LO QUE NO CUPO EN EL ALMACÉN SE QUEDA EN LA MEMORIA. Con el celular
+       lleno, guardar falla sin decir nada: el pedido no entraba en la
+       cola, y como en la cola no estaba, la pantalla decía "enviado". */
+    const noCupo = {};
+
     function read(key, fallback) {
         try {
-            const raw = localStorage.getItem(key);
+            const raw = key in noCupo ? noCupo[key] : localStorage.getItem(key);
             return raw ? JSON.parse(raw) : fallback;
         } catch (e) { return fallback; }
     }
 
     function write(key, valor) {
-        try { localStorage.setItem(key, JSON.stringify(valor)); }
-        catch (e) { /* almacenamiento lleno: la pantalla sigue funcionando */ }
+        const texto = JSON.stringify(valor);
+        try { localStorage.setItem(key, texto); delete noCupo[key]; }
+        catch (e) { noCupo[key] = texto; }
     }
 
     const getComandas = () => read(K.comandas, {});
@@ -235,7 +242,7 @@ const Servicio = (() => {
                            !valor.edicion && !ultima.valor.edicion && !sePisan(ultima.valor, valor);
 
         if (mismoSitio) ultima.valor = Object.assign({}, ultima.valor, valor);
-        else cola.push({ rama, valor, metodo: metodo || 'PUT', intentos: 0 });
+        else cola.push({ rama, valor, metodo: metodo || 'PUT', intentos: 0, cuando: Date.now() });
 
         write(K.cola, cola);
         vaciarCola();
@@ -250,6 +257,26 @@ const Servicio = (() => {
        perdió la respuesta, pegarle otra encima haría rebotar las dos. */
     const sePisan = (a, b) => Object.keys(a).some(x => Object.keys(b).some(y =>
         x !== y && (x.indexOf(y + '/') === 0 || y.indexOf(x + '/') === 0)));
+
+    /* CUÁNTO SE ESPERA UNA RESPUESTA, Y CUÁNDO SE VUELVE A INTENTAR.
+
+       Un envío que se quedaba sin respuesta esperaba 12 segundos, y el
+       siguiente intento salía en la ronda de cada 8: un parpadeo del
+       wifi costaba entre 13 y 20 segundos. Ahora el primero se da por
+       perdido a los 6 y se repite enseguida. Mandar dos veces lo mismo
+       no duplica nada (ver yaLlego).
+
+       Los plazos crecen a propósito: con una red lentísima, cortar
+       siempre a los 6 segundos sería no terminar nunca. */
+    const PLAZOS = [6000, 9000, 12000];
+    let fallosSeguidos = 0;
+    let otroIntento = null;
+
+    function reintentarPronto() {
+        clearTimeout(otroIntento);
+        otroIntento = setTimeout(vaciarCola, Math.min(1000 * 2 ** fallosSeguidos, 8000));
+        fallosSeguidos++;
+    }
 
     let vaciando = false;
     let vaciandoDesde = 0;
@@ -294,7 +321,8 @@ const Servicio = (() => {
             while (cola.length) {
                 const tarea = cola[0];
                 vaciandoDesde = Date.now();
-                const r = await Red.enviar(tarea.rama, tarea.valor, tarea.metodo);
+                const r = await Red.enviar(tarea.rama, tarea.valor, tarea.metodo,
+                                           PLAZOS[Math.min(fallosSeguidos, PLAZOS.length - 1)]);
                 if (relevada()) return;
 
                 if (!r.ok && r.status !== 401 && r.status !== 403) {
@@ -302,8 +330,10 @@ const Servicio = (() => {
                     // más tarde: que no se pierda es más importante que que
                     // llegue ya.
                     marcarLinea(false);
+                    reintentarPronto();
                     break;
                 }
+                fallosSeguidos = 0;
 
                 /* Permiso denegado. Esto NO se arregla reintentando: con
                    esta cuenta no va a salir nunca. Antes se reintentaba
@@ -332,6 +362,8 @@ const Servicio = (() => {
                     if (salio) anotarSalida(tarea);
                 }
                 marcarLinea(true);
+                // Si no, lo que ya salió seguía pintado como "sin enviar"
+                if (!cola.length) alCambiar();
             }
         } finally {
             if (!relevada()) vaciando = false;
@@ -462,6 +494,16 @@ const Servicio = (() => {
     /** Cuántas cosas están esperando salir. Si es > 0, se muestra en rojo. */
     const pendientes = () => read(K.cola, []).length;
 
+    /**
+     * ¿Está atascado, o solo está saliendo? Un envío normal pasa por la
+     * cola menos de un segundo, y pintarlo de rojo cada vez enseñaba a no
+     * hacerle caso al rojo.
+     */
+    function atascado() {
+        const primera = read(K.cola, [])[0];
+        return !!primera && (!enLinea || !(Date.now() - primera.cuando < 4000));
+    }
+
     /** Por que no salio lo ultimo. Lo muestra la pantalla al tocar el aviso. */
     const porQueNoSale = () => (Red.fallo && Red.fallo()) || '';
     const hayLinea   = () => enLinea && pendientes() === 0;
@@ -485,6 +527,10 @@ const Servicio = (() => {
     // Reintento periódico y al recuperar la red del sistema
     setInterval(vaciarCola, 8000);
     window.addEventListener('online', vaciarCola);
+    // Con la pantalla apagada el celular se duerme con lo que tenía sin mandar
+    if (typeof document !== 'undefined' && document.addEventListener) {
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) vaciarCola(); });
+    }
 
     /* ============================================================
        PLATOS, ESTACIONES Y SIGLAS
@@ -695,7 +741,10 @@ const Servicio = (() => {
            riesgo, y la pantalla ya avisa cuando no hay conexión. */
         if (Red.activo && Red.haySesion()) {
             const desde = Date.now();
-            const frescas = await Red.leer('servicio/comandas', true);
+            /* Y se pregunta poco rato: el pedido todavía no está ni en la
+               cola, y con la red floja eran doce segundos con el botón
+               apagado y sin una palabra. */
+            const frescas = await Red.leer('servicio/comandas', true, 2500);
             if (frescas !== undefined) mezclar(K.comandas, frescas, desde);
         }
 
@@ -2399,6 +2448,104 @@ const Servicio = (() => {
     /** De una tanda recién anotada: 'en-camino', 'salio' o 'rechazada' por la nube. */
     const comoSalio = id => sinEstrenar(id) ? 'en-camino'
         : read(K.apartado, []).some(t => t.rama === `servicio/comandas/${id}`) ? 'rechazada' : 'salio';
+
+    /* ---------- ¿La tiene quien la va a cocinar? ----------
+
+       Que la nube tenga el pedido no quiere decir que la cocina lo haya
+       visto: la tablet se quedó sin batería, alguien cerró la pantalla.
+       Por eso cada pantalla contesta "ya la tengo" cuando una tanda le
+       aparece, y el mesero se entera de la que nadie contestó. */
+
+    /** Las tandas de este celular que no han llegado a la nube, y por qué. */
+    function sinLlegar() {
+        const de = (lista, como) => lista
+            .filter(t => t.metodo !== 'PATCH' && t.valor && /^servicio\/comandas\/[^/]+$/.test(t.rama))
+            .map(t => ({ como, comanda: getComandas()[t.valor.id] || t.valor }))
+            .filter(x => x.comanda.estado !== 'anulado');
+        return de(read(K.cola, []), 'en-camino').concat(de(read(K.apartado, []), 'rechazada'));
+    }
+
+    const CUENTA_DE = { asador: 'parrilla', cocina: 'cocina' };
+    const contestando = new Set();
+    let noDejanHasta = 0;
+
+    /**
+     * Esta pantalla contesta por las tandas que tiene delante. Solo si es
+     * la suya —el gerente mirando la parrilla desde su casa no es el
+     * parrillero— y solo encendida: dormida no la ve nadie.
+     */
+    async function acusarRecibo(pantalla) {
+        if (!Red.activo || Red.rolSesion() !== CUENTA_DE[pantalla] || Date.now() < noDejanHasta) return;
+        if (typeof document !== 'undefined' && document.hidden) return;
+
+        for (const c of comandasDe(pantalla)) {
+            if ((c.recibida || {})[pantalla] || contestando.has(c.id) || typeof c.enviado !== 'number') continue;
+            contestando.add(c.id);
+            const r = await Red.enviar(`servicio/comandas/${c.id}/recibida/${pantalla}`, { '.sv': 'timestamp' }, 'PUT');
+            if (r.ok) continue;                      // la respuesta vuelve por el canal; no se repite
+            contestando.delete(c.id);
+            // Las reglas publicadas todavía no conocen esto, o no hay red: ya habrá otra ronda
+            if (r.status === 401 || r.status === 403) noDejanHasta = Date.now() + 5 * 60000;
+            return;
+        }
+    }
+
+    /** Las pantallas que han contestado algo esta noche. */
+    function pantallasVivas(comandas) {
+        const hoy = ahora() - 6 * 3600000;
+        return Object.keys(CUENTA_DE).filter(p =>
+            Object.values(comandas).some(x => ((x.recibida || {})[p] || 0) > hoy));
+    }
+
+    /**
+     * Las pantallas que tendrían que haber contestado por esta tanda y no
+     * lo han hecho. Solo se le reclama a la que contestó algo esta noche:
+     * si hoy no hay nadie en la cocina, un aviso en cada pedido no avisa
+     * de nada.
+     */
+    function sinContestar(c, vivas) {
+        if (!c || c.estado !== 'nuevo' || typeof c.enviado !== 'number') return [];
+        const esDe = (it, p) => p === 'cocina' ? it.estacion !== 'barra' : it.estacion === p;
+        const yaLaTrabaja = p => p === 'asador' ? !!c.sacado : Object.keys(c.listos || {}).length > 0;
+        return (vivas || pantallasVivas(getComandas())).filter(p =>
+            !(c.recibida || {})[p] && !yaLaTrabaja(p) && (c.items || []).some(it => esDe(it, p)));
+    }
+
+    /** Las que llevan más de `espera` sin que su pantalla conteste. */
+    function sinRecibir(espera) {
+        const todas = getComandas();
+        const vivas = pantallasVivas(todas);
+        if (!vivas.length) return [];
+        return Object.values(todas)
+            .filter(c => ahora() - llegada(c) > espera && ahora() - llegada(c) < 3600000)
+            .map(comanda => ({ comanda, pantallas: sinContestar(comanda, vivas) }))
+            .filter(x => x.pantallas.length);
+    }
+
+    /* ---------- Lo escrito y no enviado ----------
+
+       Volver a las mesas sin tocar Enviar borraba lo escrito. El mesero
+       cerraba la pregunta de la menestra, atendía otra mesa y daba el
+       pedido por mandado: no estaba en ningún sitio. Ahora se guarda por
+       cuenta, y la mesa lo dice hasta que se envíe o se borre. */
+    const DURA_LO_ESCRITO = 2 * 3600000;
+
+    function getEscritos() {
+        const todos = read(K.escritos, {});
+        return Object.keys(todos).reduce((quedan, k) => {
+            if (Date.now() - todos[k].cuando < DURA_LO_ESCRITO) quedan[k] = todos[k];
+            return quedan;
+        }, {});
+    }
+
+    /** `dato` es { items, nombre }; null lo olvida. */
+    function guardarEscrito(clave, dato) {
+        const todos = getEscritos();
+        if (!dato && !todos[clave]) return;
+        if (dato) todos[clave] = { ...dato, cuando: Date.now() };
+        else delete todos[clave];
+        write(K.escritos, todos);
+    }
 
     /**
      * Qué se le puede cambiar a esta tanda, y POR QUÉ. El motivo va a la
@@ -5143,6 +5290,7 @@ const Servicio = (() => {
         write(K.apartado, []);
         write(K.cierres, {});
         write(K.revisar, {});
+        write(K.escritos, {});
         entrantes = {};
         domicilios = {};
         clientes = {};
@@ -5245,7 +5393,8 @@ const Servicio = (() => {
         // para el panel del gerente
         comandasComoPedidos, sesionesEntre,
         // estado del sistema
-        iniciar, hayLinea, pendientes, comoSalio, porQueNoSale, recibiendo, vaciarCola,
+        iniciar, hayLinea, pendientes, atascado, comoSalio, sinLlegar, acusarRecibo, sinContestar, sinRecibir,
+        getEscritos, guardarEscrito, porQueNoSale, recibiendo, vaciarCola,
         apartadas, detalleApartado, descartarApartado, reintentarApartado,
         limpiarViejo, vaciarTodo, nuevoId
     };
