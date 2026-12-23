@@ -82,11 +82,14 @@ Esto es seguridad de verdad: la valida el servidor de Google, no el navegador.
 | `menu/mesas`, `menu/mesasClaves`, `menu/platos` | cualquiera | solo el gerente |
 | `servicio/comandas` | cualquier cuenta del local | cada pantalla **solo su campo**; los platos, con las condiciones de abajo |
 | `reloj/$uid` | cada cuenta, el suyo | cada cuenta, el suyo, y **solo la hora del servidor** |
-| `servicio/pagos` | gerente y mesero | gerente y mesero |
-| `servicio/entrantes` | cuentas del local | el comensal solo puede **crear** |
+| `servicio/pagos` | gerente y mesero | el mesero **agrega**, de uno en uno; borrar o cambiar, solo el gerente |
+| `servicio/sesiones` | cuentas del local | el mesero y el asador, de una en una y sin borrarlas; vaciarlas, solo el gerente |
+| `servicio/entrantes`, `servicio/pidiendo` | cuentas del local | quienes toman pedidos (es la bandeja de antes: el comensal ya no) |
 | `servicio/tomados` | cuentas del local | solo si no existe ya (un ganador) |
 | `avisos` | **solo el gerente** | cualquier cuenta, solo la suya |
-| `pedidos`, `vistas` | solo el gerente | solo el gerente |
+| `pedidos` | solo el gerente | solo el gerente |
+| `vistas/$n` | solo el gerente | cualquiera, en un casillero del 0 al 9999 libre o de hace más de una semana |
+| `cupos/$n` | nadie | el comensal, **solo** junto con su primer pedido, en un puesto del 0 al 99 libre o de hace más de diez minutos |
 | `pedidosqr/$codigo` | quien tenga el código | el comensal **crea** y puede **retirar el suyo** mientras espera; el personal acepta o rechaza **una vez** y, al aceptar, apunta la cuenta |
 | `pases/$llave` | quienes toman pedidos, una por una (nadie las lista) | el comensal, **solo** junto con un pedido nuevo suyo, y una vez |
 | `servicio/clientes` | quienes toman pedidos (cada mesa suelta, quien tenga su llave) | el comensal con su **llave**: un pedido esperando a la vez y una llamada por minuto; el personal marca "ya voy" |
@@ -227,8 +230,14 @@ local, se le borra la suya y nadie más tiene que cambiar de clave:
 | El del asador | `parrilla@carbon.local` | `parrilla.html` | cocina |
 | El de la cocina | `cocina@carbon.local` | `cocina.html` | parrilla |
 
-Los correos no tienen que existir de verdad; Firebase no manda ningún mensaje.
-Las claves **no van en el código**: Firebase las guarda cifradas.
+**Usa correos terminados en `.local`, o uno que sea tuyo. Nunca uno inventado de
+Gmail.** `unrestaurante@gmail.com` parece inventado, pero puede ser de alguien. Firebase tiene
+"olvidé mi clave" para cualquiera que sepa el correo, y le manda el enlace para
+cambiarla **al dueño de ese correo**: con eso entra al local y te deja fuera. A un
+correo `.local` no le llega nada a nadie.
+
+Las claves **no van en el código**: Firebase las guarda cifradas. Que sean largas
+—cuatro palabras seguidas valen más que ocho letras raras— y una distinta por cuenta.
 
 #### Decirle al sistema quién es quién
 
@@ -338,6 +347,10 @@ Si el rojo no se apaga, saca el cuaderno.
 **¿Cuánto cuesta?**
 Nada en este volumen. El plan gratuito de Firebase da 1 GB de almacenamiento y
 10 GB de descarga al mes. Un pedido pesa medio kilobyte.
+
+Ojo con lo que pasa si se llega al tope: la base de datos **se apaga hasta el mes
+siguiente**. En la consola, *Realtime Database → Uso*, se ve cuánto va. Si un día sube
+de golpe sin que haya más clientes, algo raro pasa: avisa.
 
 **¿Y si no configuro Firebase?**
 El menú funciona igual que siempre. Los agotados y los pedidos se quedan en

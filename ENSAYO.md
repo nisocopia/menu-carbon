@@ -698,6 +698,19 @@ mesa** → `12` → Guardar.
 - [ ] Pasados los 3 minutos tiene candado como los demás, y la ensalada se le quita
 - [ ] Desactívalo: ya no sale para pedir, y en la mesa 3 **sigue en la cuenta**
 
+## 22. Que nadie se cuele
+
+Haz de cliente con mala idea, desde un celular sin cuenta.
+
+- [ ] Pide **para llevar** con el nombre `<b>Ana</b>` y en la nota `<h1>HOLA</h1>`
+- [ ] **Mesero:** al escanear se lee tal cual, con sus signos y en letra normal. Si
+      sale **en negrita o gigante**, para todo y avísame: no publiques
+- [ ] Acéptalo → en **parrilla**, **cocina**, **servir** y en el **panel** se lee igual
+- [ ] A domicilio, pega `https://ejemplo.com` como ubicación: no lo deja enviar
+- [ ] Marca un plato **Agotado** en el panel: en la comanda sale en segundos; en la
+      carta del cliente, antes de un minuto —o al momento si abre su pedido—
+- [ ] En el celular del cliente, toca los juegos mientras espera: abren y cierran
+
 ---
 
 ## Dejar limpio

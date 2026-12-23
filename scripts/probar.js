@@ -185,7 +185,7 @@ function celular(rol, extra) {
     const SyncFalso = {
         activo: true,
         haySesion: () => true,
-        correoSesion: () => rol + '@gmail.com',
+        correoSesion: () => rol + '@carbon.local',
         uidSesion: () => 'uid-' + rol,
         rolSesion: () => rol,
         /* Se guarda el aviso para poder devolverle el eco: la nube repite
@@ -1251,7 +1251,7 @@ function pantallaEstacion(cual) {
             }
         },
         Sync: {
-            activo: true, haySesion: () => true, correoSesion: () => cual + '@gmail.com',
+            activo: true, haySesion: () => true, correoSesion: () => cual + '@carbon.local',
             uidSesion: () => 'u', rolSesion: () => (cual === 'asador' ? 'parrilla' : 'cocina'),
             escuchar: () => (() => {}), leer: async () => undefined,
             guardar: async () => true, parchear: async () => true, agregar: async () => true,
@@ -2018,7 +2018,7 @@ function pantallaComanda() {
         console, Date, Math, JSON, Promise, Number, String, Array, Object, isNaN, parseFloat, parseInt,
         crypto: globalThis.crypto, btoa: globalThis.btoa, URL, URLSearchParams,
         Sync: {
-            activo: true, haySesion: () => true, correoSesion: () => 'mesa@gmail.com',
+            activo: true, haySesion: () => true, correoSesion: () => 'mesa@carbon.local',
             uidSesion: () => 'u', rolSesion: () => 'mesero',
             escuchar: () => (() => {}), leer: async () => undefined,
             guardar: async () => true, parchear: async () => true, agregar: async () => true,
@@ -3457,7 +3457,7 @@ async function probarFiar() {
     const deuda = corre(`Servicio.fiar({ mesa: 5, lineas: ${JSON.stringify(lineas)}, nombre: 'Don Luis' })`);
     comprobar('con nombre si', deuda.nombre, 'Don Luis');
     comprobar('y guarda cuanto debe', deuda.monto, 7.5);
-    comprobar('y quien lo autorizo', deuda.autorizo, 'mesero@gmail.com');
+    comprobar('y quien lo autorizo', deuda.autorizo, 'mesero@carbon.local');
     comprobar('y qué se llevó', deuda.lineas.length, 2);
 
     /* La mesa SE LIBERA: la gente se fue y la mesa esta vacia. Lo que
@@ -3565,7 +3565,7 @@ async function probarFiadoSobreviveAlVaciado() {
     comprobar('la lista de fiados solo la lee el gerente',
         /YHeMmcUbMFdsPQrIcvT561FDunt1/.test(reglas.servicio.fiados['.read']), false);
     comprobar('pero el mesero sí puede fiar',
-        /YHeMmcUbMFdsPQrIcvT561FDunt1/.test(reglas.servicio.fiados['.write']), true);
+        /YHeMmcUbMFdsPQrIcvT561FDunt1/.test(reglas.servicio.fiados.$fiado['.write']), true);
     comprobar('y la contabilidad es solo del gerente',
         /YHeMmcUbMFdsPQrIcvT561FDunt1/.test(reglas.contabilidad['.read']), false);
 }
@@ -3900,9 +3900,10 @@ function probarQueElCerrojoNoSeAtasca() {
     comprobar('la rama del cerrojo existe', !!cerrojo, true);
 
     const w = String(cerrojo.$mesa['.write']);
-    comprobar('el comensal puede echarlo si no hay ninguno', /!data\.exists\(\)/.test(w), true);
-    comprobar('y puede pisar uno viejo, para que no se atasque',
-        /data\.child\('cuando'\)\.val\(\) < now -/.test(w), true);
+    /* Desde que el comensal pide con su QR, la bandeja vieja y su cerrojo
+       son solo del personal. Abierto a cualquiera, el cerrojo dejaba que un
+       desconocido bloqueara todas las mesas sin pedir nada. */
+    comprobar('quien no es del local no lo toca', /^auth != null && \(auth\.uid == /.test(w) && !/!data\.exists/.test(w), true);
     comprobar('el mesero puede soltarlo',
         w.indexOf('YHeMmcUbMFdsPQrIcvT561FDunt1') >= 0, true);
 
@@ -4118,11 +4119,12 @@ function probarElPanelDelAsador() {
     comprobar('el asador puede LEER la contabilidad',
         deja(reglas.contabilidad['.read'], ASADOR), true);
     comprobar('y escribirla, porque puede corregir un dia',
-        deja(reglas.contabilidad['.write'], ASADOR), true);
+        deja(reglas.contabilidad.$dia['.write'], ASADOR), true);
+    comprobar('pero no borrarla entera', deja(reglas.contabilidad['.write'], ASADOR), false);
 
     // La pestania Contabilidad lleva dentro los fiados
     comprobar('puede leer quien debe', deja(reglas.servicio.fiados['.read'], ASADOR), true);
-    comprobar('y marcar que ya pago', deja(reglas.servicio.fiados['.write'], ASADOR), true);
+    comprobar('y marcar que ya pago', deja(reglas.servicio.fiados.$fiado['.write'], ASADOR), true);
 
     // La pestania Menu escribe agotados, precios y "lo que hay hoy"
     comprobar('puede escribir los agotados y los precios', deja(reglas.menu.overrides['.write'], ASADOR), true);
@@ -5598,7 +5600,7 @@ function pantallaServir() {
     const ctx = vm.createContext({
         console, Date, Math, JSON, Promise, Number, String, Array, Object, isNaN, parseFloat, parseInt,
         Sync: {
-            activo: true, haySesion: () => true, correoSesion: () => 'servir@gmail.com', uidSesion: () => 'u',
+            activo: true, haySesion: () => true, correoSesion: () => 'servir@carbon.local', uidSesion: () => 'u',
             rolSesion: () => 'servir', escuchar: () => (() => {}), leer: async () => undefined,
             guardar: async r => { escrito.push(r); return true; }, parchear: async r => { escrito.push(r); return true; },
             agregar: async r => { escrito.push(r); return true; }, reclamar: async () => ({ ok: true, status: 200 }),
@@ -6712,7 +6714,7 @@ function cuentasDelEquipo() {
     vm.runInContext(fuente('js/menu-data.js'), ctx);
     const equipo = vm.runInContext('EQUIPO', ctx);
     const auth = {};
-    Object.keys(equipo).forEach(uid => { auth[equipo[uid]] = { uid, token: { email: equipo[uid] + '@gmail.com' } }; });
+    Object.keys(equipo).forEach(uid => { auth[equipo[uid]] = { uid, token: { email: equipo[uid] + '@carbon.local' } }; });
     auth.extrano = { uid: 'alguien-que-se-registro-solo', token: { email: 'x@x.com' } };
     return auth;
 }
@@ -6735,19 +6737,24 @@ function probarReglasDelComensal() {
     /* La llave de cada celular: nace con su primer pedido, en la misma
        escritura, y NO es el código del QR (ese se ve en pantalla). */
     const L1 = 'Llave1' + 'x'.repeat(16), L4 = 'Llave4' + 'y'.repeat(16), L9 = 'Llave9' + 'z'.repeat(16);
-    const primero = (cod, llave, extra) => Object.assign({ ['pedidosqr/' + cod]: pedido(extra) },
-                                                       llave ? { ['pases/' + llave]: { codigo: cod } } : {});
+    /* Sin pase, cada pedido ocupa uno de los cien cupos de esos diez minutos
+       (ver mandarConCupo). Aquí cada código tiene el suyo. */
+    const CUPO = { [C1]: '1', [C2]: '2', [C3]: '3', [C4]: '4' };
+    const primero = (cod, llave, extra) => Object.assign(
+        { ['pedidosqr/' + cod]: pedido(Object.assign({ cupo: CUPO[cod] }, extra)),
+          ['cupos/' + CUPO[cod]]: Object.assign({ codigo: cod, cuando: { '.sv': 'timestamp' } }, llave ? { llave } : {}) },
+        llave ? { ['pases/' + llave]: { codigo: cod } } : {});
 
     // El primer pedido, con todo lo que se puede elegir
     let r = esc({}, primero(C1, L1));
     comprobar('el comensal manda sin arroz, término, lenteja, carnes del mixto y para llevar, con su llave', r.ok, true);
     let base = r.base;
     comprobar('un campo que no existe no entra',
-        esc({}, { ['pedidosqr/' + C1]: pedido({ items: [Object.assign({}, carne, { regalo: 'sí' })] }) }).ok, false);
+        esc({}, primero(C1, L1, { items: [Object.assign({}, carne, { regalo: 'sí' })] })).ok, false);
     comprobar('siete "sin" no entran',
-        esc({}, { ['pedidosqr/' + C1]: pedido({ items: [Object.assign({}, carne, { sin: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] })] }) }).ok, false);
+        esc({}, primero(C1, L1, { items: [Object.assign({}, carne, { sin: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] })] })).ok, false);
     comprobar('"para llevar" es sí o no',
-        esc({}, { ['pedidosqr/' + C1]: pedido({ items: [Object.assign({}, carne, { llevar: 'si' })] }) }).ok, false);
+        esc({}, primero(C1, L1, { items: [Object.assign({}, carne, { llevar: 'si' })] })).ok, false);
     comprobar('a domicilio también se puede elegir (los platos aceptan lo mismo)',
         JSON.stringify(JSON.parse(fuente('firebase-rules.json')).rules.domicilio.pedidos.$enlace.$pedido.items),
         JSON.stringify(JSON.parse(fuente('firebase-rules.json')).rules.pedidosqr.$codigo.items));
@@ -6796,7 +6803,7 @@ function probarReglasDelComensal() {
     comprobar('fuera de la hora de pedir tampoco', esc(base, mas(C3, L1), null, Date.UTC(2026, 11, 2, 4, 0)).ok, false);
     comprobar('el aviso tiene que ser de un pedido que nace ahora, con esta llave',
         [esc(c2listo, { ['servicio/clientes/' + L1 + '/pedido']: { codigo: C2, cuando: { '.sv': 'timestamp' } } }, null, T + 200000).ok,
-         esc(base, { ['pedidosqr/' + C3]: pedido(), ['servicio/clientes/' + L1 + '/pedido']: { codigo: C3, cuando: { '.sv': 'timestamp' } } }).ok],
+         esc(base, Object.assign(primero(C3, ''), { ['servicio/clientes/' + L1 + '/pedido']: { codigo: C3, cuando: { '.sv': 'timestamp' } } })).ok],
         [false, false]);
 
     // Llamar al mesero, pedir la cuenta
@@ -6829,6 +6836,286 @@ function probarReglasDelComensal() {
         [m.escribir(r.base, { ruta: '', valor: { 'servicio/clientes': null, pases: null }, metodo: 'PATCH', auth: A.gerente, ahora: T }).ok,
          m.escribir(r.base, { ruta: '', valor: { 'servicio/clientes': null }, metodo: 'PATCH', auth: A.mesero, ahora: T }).ok,
          m.escribir(r.base, { ruta: '', valor: { pases: null }, metodo: 'PATCH', auth: A.mesero, ahora: T }).ok], [true, false, false]);
+}
+
+/* ============================================================
+   A PRUEBA DE ATAQUES
+
+   Tres barreras, y las tres se comprueban aquí:
+     1. lo que escribe un desconocido se limpia antes de pintarlo;
+     2. aunque una se escape, la página no corre código que no sea suyo;
+     3. la nube solo le deja escribir lo justo, con la forma justa, y
+        nunca sin límite.
+   ============================================================ */
+
+/**
+ * Los huecos ${…} de las plantillas con HTML que nombran algo escrito por
+ * una persona y no pasan por el limpiador. Lee el código de verdad, con
+ * plantillas dentro de plantillas.
+ */
+function huecosSinLimpiar(archivo) {
+    const s = fuente(archivo);
+    const LIMPIO = /\b(esc|escapar|escPanel|imgPlato)\(/;
+    const DE_GENTE = /\.(nombre|nota|codigo|motivo|termino|titulo|telefono|maps|referencia|etiqueta|autorizo|quien|descripcion|categoria|para|detalle)\b|nombreDe|comoSeSirve|nombreMenestra|nombreInterno|nombreProducto|nombreMesa|GUARNICIONES|detalleApartado/;
+    const malos = [];
+    let i = 0;
+    const saltarTexto = c => { i++; while (s[i] !== c) { if (s[i] === '\\') i++; i++; } i++; };
+    function saltarPatron() {
+        let lista = false;
+        i++;
+        while (s[i] !== '/' || lista) { if (s[i] === '\\') i++; else if (s[i] === '[') lista = true; else if (s[i] === ']') lista = false; i++; }
+        i++;
+    }
+    function codigo(dentro) {
+        let hondo = 0;
+        while (i < s.length) {
+            const c = s[i];
+            if (c === '/' && s[i + 1] === '/') { while (i < s.length && s[i] !== '\n') i++; }
+            else if (c === '/' && s[i + 1] === '*') i = s.indexOf('*/', i) + 2;
+            else if (c === "'" || c === '"') saltarTexto(c);
+            else if (c === '/' && /[(,=:\[!&|?{};\n]\s*$/.test(s.slice(Math.max(0, i - 12), i))) saltarPatron();
+            else if (c === '`') { i++; plantilla(); }
+            else { if (c === '{') hondo++; if (c === '}') { if (dentro && !hondo) return; hondo--; } i++; }
+        }
+    }
+    function plantilla() {
+        const huecos = [];
+        let texto = '';
+        while (s[i] !== '`') {
+            if (s[i] === '\\') i += 2;
+            else if (s[i] === '$' && s[i + 1] === '{') { i += 2; const a = i; codigo(true); huecos.push([a, s.slice(a, i)]); i++; }
+            else texto += s[i++];
+        }
+        i++;
+        if (!/<[a-z/]/i.test(texto)) return;
+        // Lo que lleva otra plantilla dentro se mira al llegar a esa
+        huecos.filter(([, e]) => !/`/.test(e) && !LIMPIO.test(e) && DE_GENTE.test(e.replace(/^[^?]*\?/, '')))
+              .forEach(([a, e]) => malos.push(archivo + ':' + s.slice(0, a).split('\n').length + ' ' + e.trim().slice(0, 60)));
+    }
+    codigo(false);
+    return malos;
+}
+
+function probarContraCodigoColado() {
+    console.log('\n--- Lo que escribe un desconocido no se convierte en código ---');
+
+    /* `detalle` y `lineaCorta` ya vienen limpios de detalleItem(): limpiarlos
+       otra vez le enseñaría "&amp;" al mesero. Y por qué no se puede anular
+       son cuatro frases escritas en puedeAnular(), sin nada de nadie. */
+    const YA_LIMPIO = /l\.detalle$|map\(lineaCorta\)|anular\.motivo$/;
+    ['js/comanda.js', 'js/estacion.js', 'js/servir.js', 'js/panel.js', 'js/app.js', 'js/llamada.js', 'js/tracker.js'].forEach(f =>
+        comprobar(f + ': todo lo que escribe la gente pasa por el limpiador',
+            huecosSinLimpiar(f).filter(x => !YA_LIMPIO.test(x)), []));
+
+    // El que mira tiene que saber mirar: con un hueco sin limpiar, protesta
+    const deVerdad = fs.readFileSync;
+    let visto;
+    try {
+        fs.readFileSync = (r, ...x) => /js.servir\.js$/.test(String(r))
+            ? String(deVerdad(r, ...x)).replace('${esc(c.nota)}', '${c.nota}') : deVerdad(r, ...x);
+        visto = huecosSinLimpiar('js/servir.js').length;
+    } finally { fs.readFileSync = deVerdad; }
+    comprobar('y si se quita uno, esta prueba se da cuenta', visto, 1);
+
+    ['index.html', 'comanda.html', 'cocina.html', 'parrilla.html', 'servir.html', 'panel.html'].forEach(f => {
+        const h = fuente(f).replace(/<!--[\s\S]*?-->/g, '');
+        const csp = (h.match(/http-equiv="Content-Security-Policy"\s+content="([^"]+)"/) || ['', ''])[1];
+        const scripts = (csp.match(/script-src ([^;]+)/) || ['', ''])[1].trim();
+        comprobar(f + ': solo corre los archivos del sitio, y lo dice antes de cargar nada',
+            [scripts, /default-src 'none'/.test(csp), h.indexOf('Content-Security-Policy') < h.search(/<(script|link)/)], ["'self'", true, true]);
+        comprobar(f + ': sin código suelto en la página (con esa política no funcionaría)',
+            [(h.match(/<script(?![^>]*\bsrc=)/g) || []).length, (h.match(/\son[a-z]+=/g) || []).length, /javascript:/i.test(h)], [0, 0, false]);
+        comprobar(f + ': puede hablar con la base de datos y con la entrada',
+            ['https://*.firebaseio.com', 'https://identitytoolkit.googleapis.com', 'https://securetoken.googleapis.com'].filter(x => csp.indexOf(x) < 0), []);
+    });
+    ['js/comanda.js', 'js/estacion.js', 'js/servir.js', 'js/panel.js', 'js/app.js', 'js/games.js', 'js/llamada.js'].forEach(f =>
+        comprobar(f + ': tampoco arma botones con código dentro', /<[a-z]+[^>`]*\son(click|error|load|input|change)=/i.test(fuente(f)), false));
+
+    const juegos = fuente('js/games.js');
+    const botones = [...new Set([...fuente('index.html').matchAll(/data-juego="([^"]+)"/g)].map(x => x[1]))];
+    comprobar('los botones de los juegos saben todos qué hacer',
+        [botones.length, botones.filter(b => !new RegExp(`'${b}':`).test(juegos))], [9, []]);
+    comprobar('la cocina y la parrilla arrancan solas, cada una con lo suyo',
+        ['cocina.html', 'parrilla.html'].map(f => (fuente(f).match(/<body[^>]*data-estacion="(\w+)"/) || [])[1])
+            .concat(/iniciarEstacion\(document\.body\.dataset\.estacion\)/.test(fuente('js/estacion.js'))), ['cocina', 'asador', true]);
+}
+
+function probarLoQuePuedeUnDesconocido() {
+    console.log('\n--- Lo que la nube le deja hacer a quien no es del local ---');
+    const reglas = JSON.parse(fuente('firebase-rules.json')).rules;
+    const m = Reglas.crear(reglas);
+    const A = cuentasDelEquipo();
+    const T = A_LAS_7, AHORA = { '.sv': 'timestamp' };
+    const pone = (b, valor, auth, ahora) => m.escribir(b, { ruta: '', valor, metodo: 'PATCH', auth: auth || null, ahora: ahora || T });
+    const cod = n => ('Pedido' + n).padEnd(22, 'k'), lla = n => ('Llave' + n).padEnd(22, 'w');
+    const plato = extra => Object.assign({ platoId: 'p1', nombre: 'Carne Asada', precio: 3.5, cantidad: 1 }, extra);
+    const pedido = (n, cupo, extra, item) => ({
+        ['pedidosqr/' + cod(n)]: Object.assign({ tipo: 'llevar', mesa: 0, nombre: 'Ana', items: [plato(item)], nota: '', creado: AHORA, estado: 'pendiente', cupo }, extra),
+        ['cupos/' + cupo]: { codigo: cod(n), cuando: AHORA, llave: lla(n) }, ['pases/' + lla(n)]: { codigo: cod(n) }
+    });
+
+    comprobar('un pedido normal entra', pone({}, pedido(1, '7')).ok, true);
+    const trampa = '"><img src=x onerror=alert(1)>';
+    comprobar('con código en el nombre o en la nota, no',
+        [pone({}, pedido(1, '7', { nombre: trampa })).ok, pone({}, pedido(1, '7', { nota: trampa })).ok], [false, false]);
+    comprobar('ni en nada de lo que lleva un plato',
+        ['nombre', 'platoId', 'cambio', 'termino', 'menestra'].map(k => pone({}, pedido(1, '7', {}, { [k]: '<b>' })).ok)
+            .concat(pone({}, pedido(1, '7', {}, { sin: ['<b>'] })).ok, pone({}, pedido(1, '7', {}, { elegidas: ['<b>'] })).ok),
+        [false, false, false, false, false, false, false]);
+
+    // Todo lo que hay en la carta y todo lo que se puede elegir sí pasa
+    nubeLimpia();
+    const cel = celular('mesero');
+    const carta = cel.corre(`Store.getMenu().reduce((l, c) => l.concat(c.platos.map(p => [p.id, p.nombre])), [])`);
+    comprobar('todos los platos de la carta caben en las reglas', carta.filter(([id, nombre]) => !pone({}, pedido(1, '7', {}, { platoId: id, nombre })).ok), []);
+    const cosas = cel.corre(`({ sin: Object.keys(GUARNICIONES), cambio: CAMBIOS.map(c => c.id), menestra: Object.keys(MENESTRAS), termino: Servicio.TERMINOS })`);
+    comprobar('y todo lo que se le puede cambiar',
+        [].concat(cosas.sin.filter(x => !pone({}, pedido(1, '7', {}, { sin: [x] })).ok), cosas.cambio.filter(x => !pone({}, pedido(1, '7', {}, { cambio: x })).ok),
+                  cosas.menestra.filter(x => !pone({}, pedido(1, '7', {}, { menestra: x })).ok), cosas.termino.filter(x => !pone({}, pedido(1, '7', {}, { termino: x })).ok)), []);
+
+    // Un robot mandando pedidos
+    let base = {}, entraron = 0;
+    for (let n = 0; n < 130; n++) { const r = pone(base, pedido(n, String(n % 100)), null, T + n * 1000); if (r.ok) { base = r.base; entraron++; } }
+    comprobar('un robot que manda sin parar se queda en cien', entraron, 100);
+    comprobar('a los diez minutos los puestos se vuelven a usar', pone(base, pedido(500, '0'), null, T + 601000).ok, true);
+    const sinCupo = pedido(600, '5'); delete sinCupo['cupos/5'];
+    comprobar('sin cupo no entra, ni diciendo uno que no ocupó', [pone({}, sinCupo).ok, pone(base, sinCupo, null, T + 200000).ok], [false, false]);
+    comprobar('un cupo es para un solo pedido: dos de golpe con el mismo no', pone({}, Object.assign(pedido(1, '7'), pedido(2, '7'))).ok, false);
+    comprobar('los cupos no se ocupan sin hacer un pedido', pone({}, { 'cupos/3': { codigo: cod(1), cuando: AHORA } }).ok, false);
+    comprobar('ni se cuelgan llaves de más de un pedido', pone({}, Object.assign(pedido(1, '7'), { ['pases/' + lla(2)]: { codigo: cod(1) } })).ok, false);
+    comprobar('nadie de fuera ve los cupos, que llevan la llave',
+        [null, A.extrano, A.mesero].map(x => m.leer(base, { ruta: 'cupos/7', auth: x }).ok), [false, false, false]);
+    // …y el que ya está sentado pide más aunque el robot los haya gastado todos
+    let sentado = base;
+    const C = cod(0), L = lla(0);
+    sentado = m.escribir(sentado, { ruta: 'pedidosqr/' + C, metodo: 'PATCH', auth: A.mesero, ahora: T + 200000,
+        valor: { estado: 'aceptado', resuelto: AHORA, por: A.mesero.token.email, toma: 't', sesion: 'S1', mesaFinal: 5, total: 1 } }).base;
+    sentado = m.escribir(sentado, { ruta: 'servicio/sesiones/S1', valor: { id: 'S1', mesa: 5, abierta: true, creado: T }, metodo: 'PUT', auth: A.mesero, ahora: T }).base;
+    comprobar('con los cien gastados, el que ya está en su mesa sigue pidiendo',
+        pone(sentado, { ['pedidosqr/' + cod(700)]: { tipo: 'mesa', mesa: 5, items: [plato()], nota: '', creado: AHORA, estado: 'pendiente', pase: L },
+                        ['servicio/clientes/' + L + '/pedido']: { codigo: cod(700), cuando: AHORA } }, null, T + 260000).ok, true);
+
+    // Lo que miró cada visita
+    const visita = (n, platos) => ({ ['vistas/' + n]: { platos, cuando: AHORA } });
+    comprobar('una visita se apunta en su casillero', pone({}, visita(8123, 'p1:3,n4x9k2abc:1')).ok, true);
+    comprobar('no se inventan casilleros, ni se escribe cualquier cosa',
+        [visita('-Nabc', 'p1:3'), visita(12345, 'p1:3'), visita(1, '<b>'), visita(1, 'p'.repeat(900)), visita(1, { p1: 3 })].map(v => pone({}, v).ok),
+        [false, false, false, false, false]);
+    const con = pone({}, visita(1, 'p1:1')).base;
+    comprobar('uno ocupado no se pisa hasta la semana',
+        [pone(con, visita(1, 'p2:1'), null, T + 86400000).ok, pone(con, visita(1, 'p2:1'), null, T + 8 * 86400000).ok], [false, true]);
+
+    // El enlace del domicilio
+    const D = 'Enlace'.padEnd(22, 'q'), E = 'Pedido'.padEnd(16, 'r');
+    const conEnlace = { domicilio: { enlaces: { [D]: { creado: T - 1000, expira: T + 9e6, limite: 5, usados: 0, activo: true } } } };
+    const domi = extra => pone(conEnlace, {
+        [`domicilio/pedidos/${D}/${E}`]: Object.assign({ nombre: 'Ana', telefono: '0999999999', items: [plato()], creado: AHORA, estado: 'pendiente', maps: 'https://maps.app.goo.gl/abc123' }, extra),
+        [`domicilio/enlaces/${D}/usados`]: 1, [`domicilio/enlaces/${D}/ultimo`]: AHORA, [`domicilio/enlaces/${D}/ultimoPedido`]: E }).ok;
+    const buenos = ['https://maps.app.goo.gl/abc123', 'https://maps.google.com/?q=-0.180653,-78.467834', 'https://www.google.com/maps/place/Quito/@-0.1,-78.4,12z',
+                    'https://google.com.ec/maps?q=1,2', 'https://goo.gl/maps/xYz', 'https://www.google.es/maps/@1,2,3z', 'https://maps.google.co.uk/x', "https://www.google.com/maps/place/D'Mary/@-0.1,-78.4"];
+    const malos = ['https://carbon-restaurante.com/comanda.html', 'https://maps.google.com.malo.com/x', 'https://maps.app.goo.gl.malo.com/x', 'https://malo.com/?maps.google.com/',
+                   'https://www.google.com/url?q=https://malo.com', 'https://google.com@malo.com/maps/', 'http://maps.google.com/x', 'javascript:alert(1)//maps.google.com/', 'https://maps.google.com/"><b>'];
+    comprobar('a domicilio, los enlaces de Google Maps entran', buenos.filter(x => !domi({ maps: x })), []);
+    comprobar('y ningún otro: ese botón lo toca el mesero', malos.filter(x => domi({ maps: x })), []);
+    comprobar('la página usa la misma lista que la nube', cel.corre(`${JSON.stringify(buenos.concat(malos))}.map(Servicio.esMapsDeGoogle)`),
+        buenos.map(() => true).concat(malos.map(() => false)));
+    comprobar('ni código en su nombre, su dirección o su nota',
+        [{ nombre: trampa }, { nota: trampa }, { referencia: trampa }, { direccion: { calle: trampa } }, { direccion: { calle: 'x', ciudad: trampa } }].filter(domi), []);
+
+    /* LA LISTA ENTERA de lo que puede tocar quien no tiene cuenta. Si mañana
+       alguien abre una rama sin querer, sale aquí con su nombre. */
+    const base2 = JSON.parse(JSON.stringify(sentado));
+    const ramas = ['menu', 'menu/overrides', 'menu/stock', 'menu/mesas/1', 'menu/mesasClaves/1', 'menu/platos/nabcde', 'config', 'stock', 'contabilidad', 'gastos',
+                   'servicio', 'servicio/comandas', 'servicio/comandas/c1', 'servicio/llamadas/mesero', 'servicio/fiados/f1', 'servicio/sesiones/S1', 'servicio/pagos/p1',
+                   'servicio/extras', 'servicio/entrantes/e1', 'servicio/pidiendo/4', 'servicio/tomados/t1', 'servicio/clientes', 'pedidosqr', 'pases', 'cupos', 'domicilio',
+                   'domicilio/enlaces', 'domicilio/notas', 'domicilio/pedidos', 'avisos', 'avisos/cocina/a', 'pedidos', 'vistas', 'reloj', 'otra', ''];
+    [['quien no tiene cuenta', null], ['quien se registró solo', A.extrano]].forEach(([quien, auth]) => {
+        comprobar(quien + ' no borra ni escribe en ninguna rama del local',
+            ramas.filter(r => m.escribir(base2, { ruta: r, valor: null, metodo: 'PUT', auth, ahora: T }).ok ||
+                              m.escribir(base2, { ruta: r, valor: { x: 1 }, metodo: 'PUT', auth, ahora: T }).ok), []);
+        comprobar(quien + ' solo lee la carta, los datos del local y lo que queda',
+            ramas.filter(r => m.leer(base2, { ruta: r, auth }).ok).sort(),
+            ['config', 'menu', 'menu/mesas/1', 'menu/mesasClaves/1', 'menu/overrides', 'menu/platos/nabcde', 'menu/stock', 'stock']);
+    });
+}
+
+function probarLoQueNoPuedeUnaCuentaRobada() {
+    console.log('\n--- Con un celular del local perdido, no se borra la noche ---');
+    const m = Reglas.crear(JSON.parse(fuente('firebase-rules.json')).rules);
+    const A = cuentasDelEquipo(), T = A_LAS_7;
+    const pago = { id: 'g1', sesion: 'S1', monto: 9, cuando: T, forma: 'efectivo' }, deuda = { id: 'f1', nombre: 'Marta', monto: 5, cuando: T };
+    const base = { contabilidad: { '2026-12-01': { total: 9, mesas: 1 } }, servicio: {
+        sesiones: { S1: { id: 'S1', mesa: 5, abierta: true, creado: T }, S2: { id: 'S2', mesa: 6, abierta: true, creado: T } },
+        pagos: { g1: pago }, fiados: { f1: deuda }, extras: [{ id: 'x1', nombre: 'Cola', precio: 1 }] } };
+    const pone = (rol, ruta, valor) => m.escribir(base, { ruta, valor, metodo: 'PUT', auth: A[rol], ahora: T }).ok;
+    const ramas = ['servicio/sesiones', 'servicio/pagos', 'servicio/fiados', 'servicio/extras', 'servicio/comandas', 'contabilidad', 'pedidosqr', 'servicio/clientes'];
+    ['mesero', 'parrilla', 'cocina', 'servir'].forEach(rol =>
+        comprobar(rol + ': no vacía nada de un golpe', ramas.filter(r => pone(rol, r, null) || pone(rol, r, {})), []));
+    comprobar('las cuentas de las mesas no se borran sueltas tampoco', [pone('mesero', 'servicio/sesiones/S1', null), pone('parrilla', 'servicio/sesiones/S1', null)], [false, false]);
+    comprobar('un cobro ya hecho ni se borra ni se rebaja', [pone('mesero', 'servicio/pagos/g1', null), pone('mesero', 'servicio/pagos/g1', Object.assign({}, pago, { monto: 1 }))], [false, false]);
+    comprobar('el mesero no borra ni rebaja un fiado', [pone('mesero', 'servicio/fiados/f1', null), pone('mesero', 'servicio/fiados/f1', Object.assign({}, deuda, { monto: 1 }))], [false, false]);
+    comprobar('el asador corrige un día, no lo borra', [pone('parrilla', 'contabilidad/2026-12-01', { total: 8, mesas: 1 }), pone('parrilla', 'contabilidad/2026-12-01', null)], [true, false]);
+    // Lo de todos los días sigue igual
+    comprobar('el mesero abre, cambia y cierra una cuenta',
+        [pone('mesero', 'servicio/sesiones/S9', { id: 'S9', mesa: 3, abierta: true, creado: T }), pone('mesero', 'servicio/sesiones/S1', { id: 'S1', mesa: 7, abierta: false, creado: T }),
+         pone('parrilla', 'servicio/sesiones/S9', { id: 'S9', mesa: 3, abierta: true, creado: T })], [true, true, true]);
+    comprobar('cobra, y si se perdió la respuesta el reintento entra', [pone('mesero', 'servicio/pagos/g2', Object.assign({}, pago, { id: 'g2' })), pone('mesero', 'servicio/pagos/g1', pago)], [true, true]);
+    comprobar('fía, y el asador apunta que ya pagaron', [pone('mesero', 'servicio/fiados/f2', deuda), pone('mesero', 'servicio/fiados/f1', deuda), pone('parrilla', 'servicio/fiados/f1', null)], [true, true, true]);
+    comprobar('guarda una bebida nueva', pone('mesero', 'servicio/extras', [{ id: 'x1', nombre: 'Cola', precio: 1 }, { id: 'x2', nombre: 'Agua', precio: 1 }]), true);
+    comprobar('y el gerente sigue pudiendo con todo', ramas.filter(r => !pone('gerente', r, null)), []);
+}
+
+/** El primer pedido contra una nube que tiene los puestos ocupados, y contra las reglas de antes. */
+async function probarElCupoDelComensal() {
+    console.log('\n--- El cupo: el cliente no se entera, el robot sí ---');
+    const reglas = JSON.parse(fuente('firebase-rules.json')).rules;
+    const r7 = relojDelLocal();
+    const pide = async (cel, extra) => cel.corre(`Servicio.crearPedidoQR(${JSON.stringify(Object.assign({ tipo: 'llevar', nombre: 'Ana <3',
+        items: [{ platoId: 'p1', nombre: 'Carne Asada', precio: 3.5, cantidad: 1 }], nota: 'gracias <3', llave: 'Llave'.padEnd(22, 'h') }, extra))})`);
+
+    nubeLimpia();
+    let cel = celularConReglas('cliente', r7, Reglas.crear(reglas));
+    let r = await pide(cel);
+    const guardado = sacarDeNube('pedidosqr/' + r.codigo);
+    comprobar('un pedido con "<3" en la nota llega, no se pierde', [r.ok, guardado.nota, guardado.nombre], [true, 'gracias ‹3', 'Ana ‹3']);
+    comprobar('y ocupó un cupo con su llave', Object.values(sacarDeNube('cupos')).map(c => [c.codigo === r.codigo, c.llave]), [[true, 'Llave'.padEnd(22, 'h')]]);
+
+    nubeLimpia();
+    cel = celularConReglas('cliente', r7, Reglas.crear(reglas));
+    nube.datos.cupos = {};
+    for (let n = 0; n < 100; n++) nube.datos.cupos[n] = { codigo: ('x' + n).padEnd(22, 'k'), cuando: r7.reloj.ahora - 1000 };
+    r = await pide(cel);
+    comprobar('con los cien ocupados se le dice, y no se queda insistiendo', [r.ok, r.motivo, cel.propio.enviado.length], [false, 'rechazado-nube', 5]);
+    for (let n = 0; n < 100; n++) if (n % 3) delete nube.datos.cupos[n];
+    let entraron = 0;
+    for (let n = 0; n < 20; n++) if ((await pide(cel, { llave: ('Llave' + n).padEnd(22, 'h') })).ok) entraron++;
+    comprobar('con un tercio ocupado, entran casi todos sin que se note', entraron >= 18, true);
+
+    // La página nueva con las reglas de antes, que no conocen los cupos
+    const viejas = JSON.parse(JSON.stringify(reglas));
+    delete viejas.cupos;
+    delete viejas.pedidosqr.$codigo.cupo;
+    viejas.pedidosqr.$codigo['.validate'] = viejas.pedidosqr.$codigo['.validate'].replace(/ && \(newData\.hasChild\('pase'\) \|\| \(newData\.hasChild\('cupo'\).*?== now\)\)/, '');
+    viejas.pases.$llave['.validate'] = viejas.pases.$llave['.validate'].replace(/ && newData\.parent\(\)\.parent\(\)\.child\('cupos.*$/, '');
+    nubeLimpia();
+    cel = celularConReglas('cliente', r7, Reglas.crear(viejas));
+    r = await pide(cel);
+    comprobar('si la página se publica antes que las reglas, se sigue pidiendo', [r.ok, cel.propio.enviado.length], [true, 2]);
+}
+
+/** El comensal ya no deja líneas abiertas con la nube: pregunta y cuelga. */
+function probarQueElComensalNoOcupaLineas() {
+    console.log('\n--- El comensal no le quita sitio a la cocina ---');
+    const app = fuente('js/app.js');
+    comprobar('la carta no deja ninguna línea abierta', /\.escuchar\(\s*'/.test(app), false);
+    comprobar('la pregunta al abrir, cada rato, al volver y al abrir su pedido',
+        [/seguirLaCarta\(\);/.test(app), /setInterval\(\(\) => traerCarta\(CARTA_CADA\)/.test(app), (app.match(/traerCarta\(10000\)/g) || []).length], [true, true, 2]);
+    comprobar('y con la pantalla apagada no pregunta', /async function traerCarta[\s\S]{0,200}document\.hidden/.test(app), true);
+
+    nubeLimpia();
+    const { corre } = celular('gerente');
+    comprobar('el panel suma las visitas de ahora y las de antes',
+        corre(`Store.mezclarVistasRemotas({ 12: { platos: 'p1:3,c2:1,p1:x,:4', cuando: 1 }, '-Nab': { platos: { p1: 2 }, cuando: 1 }, z: { plato: 'c2', cuando: 1 } })`), { p1: 5, c2: 2 });
 }
 
 /* ============================================================
@@ -7631,7 +7918,7 @@ function redDeMentira() {
     };
     red.mira = () => { vista.hidden = false; vista.oyentes.forEach(f => f()); };
 
-    const guardado = { menu_sync_sesion: JSON.stringify({ idToken: 'uno', refreshToken: 'r', expira: red.ahora + 9e9, correo: 'm@gmail.com', uid: 'u' }) };
+    const guardado = { menu_sync_sesion: JSON.stringify({ idToken: 'uno', refreshToken: 'r', expira: red.ahora + 9e9, correo: 'm@carbon.local', uid: 'u' }) };
     const ctx = vm.createContext({
         console, Date: FechaMovible, Math, JSON, Promise, Number, String, Object, Infinity, encodeURIComponent, AbortController,
         FIREBASE: { databaseURL: 'https://nube', apiKey: 'k' },
@@ -8391,6 +8678,11 @@ async function main() {
     probarPrecioDeLaCarta();
     probarReglasDelQR();
     probarReglasDelComensal();
+    probarContraCodigoColado();
+    probarLoQuePuedeUnDesconocido();
+    probarLoQueNoPuedeUnaCuentaRobada();
+    await probarElCupoDelComensal();
+    probarQueElComensalNoOcupaLineas();
     probarPlatoDelComensal();
     await probarPedirMasSinEscanear();
     await probarRevisionConLoElegido();

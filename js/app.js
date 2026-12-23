@@ -71,7 +71,7 @@ function quedanPocos(p) {
 function renderNav(menu) {
     document.getElementById('menu-nav').innerHTML = menu
         .filter(c => c.platos.length)
-        .map(c => `<a href="#${c.id}"><i class="fas ${c.icono}"></i> ${c.nombre}</a>`)
+        .map(c => `<a href="#${c.id}"><i class="fas ${c.icono}"></i> ${escapar(c.nombre)}</a>`)
         .join('');
 }
 
@@ -233,8 +233,8 @@ function renderMenu(menu) {
         .filter(c => c.platos.length)
         .map(cat => `
         <section id="${cat.id}">
-            <h2 class="section-title"><i class="fas ${cat.icono}"></i> ${cat.nombre}</h2>
-            ${cat.descripcion ? `<p class="section-description">${cat.descripcion}</p>` : ''}
+            <h2 class="section-title"><i class="fas ${cat.icono}"></i> ${escapar(cat.nombre)}</h2>
+            ${cat.descripcion ? `<p class="section-description">${escapar(cat.descripcion)}</p>` : ''}
             ${cat.estilo === 'lista'
                 ? `<div class="portion-list">${cat.platos.map(filaLista).join('')}</div>`
                 : `<div class="products-grid">${cat.platos.map(p => tarjetaPlato(p, cat.icono)).join('')}</div>`}
@@ -277,11 +277,11 @@ function renderInfoLocal() {
     if (lema)   lema.textContent   = CFG.lema;
 
     document.getElementById('footer-info').innerHTML = `
-        <h3>${CFG.nombre}</h3>
-        <p>${CFG.lema}</p>
-        <p>🕐 ${CFG.horario}</p>
-        <p>📍 ${CFG.direccion}</p>
-        <p>📞 ${CFG.telefono}</p>
+        <h3>${escapar(CFG.nombre)}</h3>
+        <p>${escapar(CFG.lema)}</p>
+        <p>🕐 ${escapar(CFG.horario)}</p>
+        <p>📍 ${escapar(CFG.direccion)}</p>
+        <p>📞 ${escapar(CFG.telefono)}</p>
         <p class="footer-legal">© ${new Date().getFullYear()} Todos los derechos reservados</p>`;
 }
 
@@ -658,7 +658,7 @@ function renderCarrito() {
             <div class="sugerencia-chips">
                 ${sug.map(p => `
                     <button class="chip-sugerencia" data-sugerir="${p.id}">
-                        ${p.nombre} <strong>+${money(p.precio)}</strong>
+                        ${escapar(p.nombre)} <strong>+${money(p.precio)}</strong>
                     </button>`).join('')}
             </div>
         </div>` : '';
@@ -666,6 +666,7 @@ function renderCarrito() {
 
 function abrirCarrito() {
     quitarAviso();
+    traerCarta(10000);              // que no pida lo que se acaba de terminar
     renderCarrito();
     document.getElementById('cart-modal').classList.add('open');
     document.body.style.overflow = 'hidden';
@@ -1906,9 +1907,10 @@ function enlaceDeMaps(texto) {
     const t = String(texto || '').trim();
     if (!t) return '';
     const m = t.match(/https?:\/\/\S+/i);
-    if (m) return m[0].replace(/^http:/i, 'https:');
-    if (/^(maps\.app\.goo\.gl|goo\.gl\/maps|(www\.)?google\.[a-z.]+\/maps|maps\.google\.)/i.test(t)) return 'https://' + t;
-    return null;                      // escribió algo, pero no es un enlace
+    // La dirección del sitio en minúsculas: hay teclados que ponen la primera en mayúscula
+    const url = (m ? m[0].replace(/^http:/i, 'https:') : 'https://' + t).replace(/^https:\/\/[^/?]+/i, s => s.toLowerCase());
+    // null: escribió algo, pero no es un enlace de Google Maps
+    return Servicio.esMapsDeGoogle(url) ? url : null;
 }
 
 function ubicarme() {
@@ -2070,11 +2072,11 @@ function mostrarComanda(pedido) {
         <div class="comanda-top">
             <div>
                 <div class="comanda-etiqueta">${pedido.mesa ? escapar(Store.nombreMesa(pedido.mesa)) : 'Pedido'}</div>
-                <div class="comanda-mesa">${pedido.codigo}</div>
+                <div class="comanda-mesa">${escapar(pedido.codigo)}</div>
             </div>
             <div class="comanda-codigo">${hora}</div>
         </div>
-        <div class="comanda-hora">${CFG.nombre}</div>
+        <div class="comanda-hora">${escapar(CFG.nombre)}</div>
         <div class="comanda-sep"></div>
         <table class="comanda-items">
             ${pedido.items.map(i => {
@@ -2295,6 +2297,7 @@ function conectarEventos() {
        ninguna prisa y así la red queda libre para lo que sí importa. */
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) { Store.enviarVistas(); return; }
+        traerCarta(10000);
         soltarLoViejo();                // de vuelta: en qué va el pedido
         ponerAlDia();
         seguirElPedido();
@@ -2396,38 +2399,75 @@ function horaEnLetras(hhmm) {
     return `${doce}:${m} ${h < 12 ? 'am' : 'pm'}`;
 }
 
-/** Se engancha a la nube, si el restaurante la tiene configurada. */
-function escucharCambiosDelLocal() {
-    if (!Nube.activo) return;
+/* ============================================================
+   LA CARTA SE PREGUNTA, NO SE ESCUCHA
 
-    /* LA RUTA Y EL TIPO DE AVISO SE PASAN TAL CUAL. Firebase manda la
-       rama entera al conectar, pero después solo el hijo que cambió: si
-       se guarda ese hijo como si fuera la rama, se borra todo lo demás.
-       Un solo plato agotado dejaba la carta sin ningún otro agotado.
+   Antes cada celular de un comensal se quedaba con tres líneas abiertas
+   con la nube, por si cambiaba un precio. La nube gratis aguanta cien
+   líneas a la vez EN TOTAL: con treinta y pico comensales mirando la
+   carta ya no había sitio, y las que se quedaban fuera podían ser las de
+   la comanda o la cocina. Una mesa grande hacía de ataque sin querer.
 
-       Una sola conexión para los precios y agotados, las mesas y los
-       platos nuevos. El stock que viene ahí no se usa: es lo que puso el
-       gerente, no lo que queda. */
-    Nube.escuchar('menu', (datos, ruta, esRetoque) => {
-        if (!Store.aplicarMenuRemoto(datos, ruta, esRetoque, ['overrides', 'mesas', 'platos'])) return;
+   Ahora el comensal pregunta y cuelga: al abrir la carta, cada cuarenta
+   segundos mientras la tiene delante, y al abrir su pedido. Con la
+   pantalla apagada no pregunta. Las líneas abiertas quedan para el local.
+   ============================================================ */
+
+const CARTA_CADA = 40000;
+
+const LO_DEL_LOCAL = {
+    /* Los precios y agotados, las mesas y los platos nuevos. El stock que
+       viene ahí no se usa: es lo que puso el gerente, no lo que queda. */
+    menu: datos => {
+        if (!Store.aplicarMenuRemoto(datos, '/', false, ['overrides', 'mesas', 'platos'])) return;
         redibujarMenu();
         // Si justo está escogiendo su mesa, la nueva sale ahí mismo
         if (document.getElementById('mesa-botones')) pintarPaso('mesa');
-    });
-
+    },
     /* Cuántos quedan. Lo publica el celular del que toma el pedido:
        este no puede contarlo solo. */
-    Nube.escuchar('stock', (datos, ruta, esRetoque) => {
-        Store.aplicarEspejoRemoto(datos, ruta, esRetoque);
+    stock: datos => {
+        Store.aplicarEspejoRemoto(datos, '/', false);
         redibujarMenu();
-    });
-
-    Nube.escuchar('config', (datos, ruta, esRetoque) => {
-        Store.aplicarConfigRemota(datos, ruta, esRetoque);
+    },
+    config: datos => {
+        Store.aplicarConfigRemota(datos, '/', false);
         CFG = Store.getConfig();
         renderInfoLocal();
         ponerAlDia();
-    });
+    }
+};
+
+const loUltimoDelLocal = {};
+let cartaAlDia = 0;
+let preguntandoCarta = false;
+
+/** Trae la carta si lo que hay tiene más de `edad` milisegundos. Solo redibuja lo que cambió. */
+async function traerCarta(edad) {
+    if (!Nube.activo || preguntandoCarta || document.hidden || Date.now() - cartaAlDia < edad) return;
+    preguntandoCarta = true;
+    try {
+        const leidas = await Promise.all(Object.keys(LO_DEL_LOCAL).map(async rama => {
+            const datos = await Nube.leer(rama, false);
+            if (datos === undefined) return false;      // sin red: se queda lo que había
+            const firma = JSON.stringify(datos);
+            if (loUltimoDelLocal[rama] !== firma) {
+                loUltimoDelLocal[rama] = firma;
+                LO_DEL_LOCAL[rama](datos);
+            }
+            return true;
+        }));
+        // Si alguna no llegó, se vuelve a intentar en la próxima vuelta
+        if (leidas.every(Boolean)) cartaAlDia = Date.now();
+    } finally {
+        preguntandoCarta = false;
+    }
+}
+
+function seguirLaCarta() {
+    if (!Nube.activo) return;
+    traerCarta(0);
+    setInterval(() => traerCarta(CARTA_CADA), 10000);
 }
 
 function iniciarApp() {
@@ -2449,7 +2489,7 @@ function iniciarApp() {
     actualizarBarra();
     observarVistas();
     marcarCategoriaActiva();
-    escucharCambiosDelLocal();
+    seguirLaCarta();
 
     /* Un pedido que se mandó y todavía espera sigue a la vista, aunque
        se haya cerrado la página entre medio. */

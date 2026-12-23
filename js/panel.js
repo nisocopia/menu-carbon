@@ -480,7 +480,7 @@ function renderResumenDia() {
 /** De qué fue la menestra de esa tanda. Nada si no llevaba, o si es de antes de preguntarse. */
 function menestraDelPedido(m) {
     if (!m) return '';
-    const dicho = m.partes.map(x => `${x.cantidad} de ${x.nombre}`).join(' · ') || 'sin decir';
+    const dicho = m.partes.map(x => `${x.cantidad} de ${escapar(x.nombre)}`).join(' · ') || 'sin decir';
     const aviso = m.faltan ? ` · ${m.faltan === 1 ? 'falta' : 'faltan'} ${m.faltan}`
                 : m.sobran ? ` · ${m.sobran === 1 ? 'sobra' : 'sobran'} ${m.sobran}` : '';
     return `<div class="pedido-menestra">Menestra: ${dicho}${aviso}</div>`;
@@ -505,13 +505,13 @@ function renderPedidos() {
            cambiarlo solo serviría para que los dos digan cosas distintas. */
         const estado = hayServicio()
             ? `<span class="estado ${est.clase}">${est.texto}</span>`
-            : `<button class="estado ${est.clase}" data-estado="${p.id}">${est.texto}</button>`;
+            : `<button class="estado ${est.clase}" data-estado="${escapar(p.id)}">${est.texto}</button>`;
 
         return `
         <div class="pedido-card">
             <div class="pedido-top">
                 <div>
-                    <strong class="pedido-mesa">${p.codigo || '#' + p.id}</strong>
+                    <strong class="pedido-mesa">${escapar(p.codigo || '#' + p.id)}</strong>
                 </div>
                 ${estado}
             </div>
@@ -521,15 +521,15 @@ function renderPedidos() {
             <ul class="pedido-items">
                 ${(p.items || []).map(i => `
                     <li>
-                        <span>${i.cantidad}×</span> ${Servicio.nombreDeItem(i)}
+                        <span>${i.cantidad}×</span> ${escapar(Servicio.nombreDeItem(i))}
                         ${i.llevar ? ' 🥡' : ''}
-                        ${i.cambio ? `<em>${Servicio.comoSeSirve(i)}</em>` : ''}
-                        ${(i.sin && i.sin.length) ? `<em>sin ${i.sin.map(g => GUARNICIONES[g] || g).join(', ')}</em>` : ''}
-                        ${i.menestra ? `<em>menestra de ${Servicio.nombreMenestra(i.menestra)}</em>` : ''}
+                        ${i.cambio ? `<em>${escapar(Servicio.comoSeSirve(i))}</em>` : ''}
+                        ${(i.sin && i.sin.length) ? `<em>sin ${escapar(i.sin.map(g => GUARNICIONES[g] || g).join(', '))}</em>` : ''}
+                        ${i.menestra ? `<em>menestra de ${escapar(Servicio.nombreMenestra(i.menestra))}</em>` : ''}
                     </li>`).join('')}
             </ul>
             ${menestraDelPedido(p.menestra)}
-            ${p.nota ? `<div class="pedido-nota"><i class="fas fa-note-sticky"></i> ${p.nota}</div>` : ''}
+            ${p.nota ? `<div class="pedido-nota"><i class="fas fa-note-sticky"></i> ${escapar(p.nota)}</div>` : ''}
             <div class="pedido-total">
                 ${dinero(p.total)}
                 ${hayServicio() && p.estado !== 'anulado'
@@ -754,17 +754,17 @@ function renderFiados() {
         const dias = Math.floor((Date.now() - f.cuando) / 86400000);
         const cuando = dias === 0 ? 'hoy' : dias === 1 ? 'ayer' : `hace ${dias} días`;
         const platos = (f.lineas || [])
-            .map(l => `${l.cantidad} ${Servicio.nombreInterno(l.platoId, l.platoId)}`).join(' · ');
+            .map(l => `${l.cantidad} ${escapar(Servicio.nombreInterno(l.platoId, l.platoId))}`).join(' · ');
 
         return `
             <div class="fiado">
                 <div class="fiado-top">
-                    <strong>${f.nombre}</strong>
+                    <strong>${escapar(f.nombre)}</strong>
                     <span class="fiado-monto">${dinero(f.monto)}</span>
                 </div>
                 <div class="fiado-que">${platos || 'sin detalle'}</div>
                 <div class="fiado-pie">
-                    <span>${cuando}${f.mesa ? ' · ' + Store.nombreMesa(f.mesa) : ''}${f.autorizo ? ' · lo fió ' + f.autorizo : ''}</span>
+                    <span>${cuando}${f.mesa ? ' · ' + escapar(Store.nombreMesa(f.mesa)) : ''}${f.autorizo ? ' · lo fió ' + escapar(f.autorizo) : ''}</span>
                     <button class="fiado-pago" data-pago="${f.id}">Ya pagó</button>
                 </div>
             </div>`;
@@ -1103,14 +1103,14 @@ function renderContabilidad() {
 
         ${Object.values(porCat).map(g => `
             <div class="cont-grupo">
-                <h3>${g.nombre}
+                <h3>${escapar(g.nombre)}
                     <span>${g.filas.reduce((s, p) => s + p.cantidad, 0)}</span>
                 </h3>
                 <table class="tabla cont-tabla">
                     <tbody>
                         ${g.filas.sort((a, b) => b.cantidad - a.cantidad).map(p => `
                             <tr>
-                                <td>${p.nombre}</td>
+                                <td>${escapar(p.nombre)}</td>
                                 <td class="cont-num">${p.cantidad}</td>
                                 <td class="cont-num">${dinero(p.importe)}</td>
                                 ${/* Corregir solo con un día elegido: "quítame una
@@ -1134,7 +1134,7 @@ function renderContabilidad() {
         <table class="tabla cont-tabla">
             <tbody>
                 ${filas.map(f => `
-                    <tr><td>${f.nombre}</td><td class="cont-num">${f.cantidad}</td></tr>`).join('')}
+                    <tr><td>${escapar(f.nombre)}</td><td class="cont-num">${f.cantidad}</td></tr>`).join('')}
             </tbody>
         </table>`;
 }
@@ -1252,8 +1252,8 @@ function semanaEnLetras(lunes) {
  * la pantalla de su propio nombre repetido. Lo del otro sí, porque es
  * lo que contesta "¿y esto quién lo compró?".
  *
- * Del correo se enseña lo de antes de la arroba: "asador", no
- * "asador@gmail.com", que no cabe en la fila de un celular.
+ * Del correo se enseña lo de antes de la arroba: "asador", y no el
+ * correo entero, que no cabe en la fila de un celular.
  */
 function quienAnoto(g) {
     const yo = Nube.correoSesion ? Nube.correoSesion() : null;
@@ -1884,9 +1884,9 @@ function pistaDeStock(p) {
     const quedan = Servicio.quedanDe(p.usa);
     const nombre = Servicio.nombreProducto(p.usa);
     return quedan === null
-        ? `<span class="plato-stock">sale del ${nombre.toLowerCase()}</span>`
+        ? `<span class="plato-stock">sale del ${escapar(nombre.toLowerCase())}</span>`
         : `<span class="plato-stock ${quedan === 0 ? 'en-cero' : 'con-poco'}">
-               ${nombre.toLowerCase()}: ${quedan === 0 ? 'se acabó' : 'quedan ' + quedan}
+               ${escapar(nombre.toLowerCase())}: ${quedan === 0 ? 'se acabó' : 'quedan ' + quedan}
            </span>`;
 }
 
@@ -1903,7 +1903,7 @@ function renderEditorMenu() {
         cont.dataset.filas = cuales;
         cont.innerHTML = menu.map(cat => `
             <div class="bloque">
-                <h2><i class="fas ${cat.icono}"></i> ${cat.nombre}</h2>
+                <h2><i class="fas ${cat.icono}"></i> ${escapar(cat.nombre)}</h2>
                 ${cat.platos.map(p => `
                     <div class="fila-plato" data-fila="${p.id}">
                         <div class="plato-que">
@@ -2463,7 +2463,7 @@ function renderNumeros() {
         <ul class="oportunidad-lista">
             ${oportunidades.map(p => `
                 <li>
-                    <span class="op-nombre">${p.nombre}</span>
+                    <span class="op-nombre">${escapar(p.nombre)}</span>
                     <span class="op-dato">${p.vistas} miradas · 0 pedidos</span>
                 </li>`).join('')}
         </ul>` : `
@@ -2472,7 +2472,7 @@ function renderNumeros() {
 
     document.querySelector('#tabla-platos tbody').innerHTML = s.ranking.map(p => `
         <tr>
-            <td>${p.nombre}<small>${p.categoria}</small></td>
+            <td>${escapar(p.nombre)}<small>${escapar(p.categoria)}</small></td>
             <td>${p.vistas}</td>
             <td><strong>${p.vendidos}</strong></td>
             <td>${dinero(p.ingreso)}</td>
@@ -2498,8 +2498,8 @@ function renderFormLocal() {
     const c = Store.getConfig();
     document.getElementById('form-local').innerHTML = CAMPOS_LOCAL.map(f => `
         <label class="campo-panel">
-            <span>${f.label}</span>
-            <input type="${f.tipo || 'text'}" id="cfg-${f.k}" value="${String(c[f.k] ?? '').replace(/"/g, '&quot;')}">
+            <span>${escapar(f.label)}</span>
+            <input type="${f.tipo || 'text'}" id="cfg-${f.k}" value="${escapar(c[f.k])}">
             ${f.ayuda ? `<em>${f.ayuda}</em>` : ''}
         </label>`).join('');
 }
@@ -2542,7 +2542,7 @@ function ajustarTextosSegunNube() {
 
     if (Nube.activo) {
         ayuda.innerHTML = 'Toca <strong>Agotado</strong> y el plato desaparece del menú de ' +
-            '<strong>todos los celulares</strong> en segundos. Lo mismo al cambiar un precio. ' +
+            '<strong>todos los celulares</strong> en menos de un minuto. Lo mismo al cambiar un precio. ' +
             'No hay que hacer nada más.';
         if (bloque) bloque.hidden = true;
     } else {

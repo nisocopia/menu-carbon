@@ -213,8 +213,8 @@ function pintarAlarma(faltan) {
     if (faltan) {
         poner(caja, `
             <strong><i class="fas fa-triangle-exclamation"></i> ${faltan} sin enviar</strong>
-            <span>${Servicio.porQueNoSale() || 'Sin detalle todavía.'}</span>
-            ${quien ? `<small>Entraste como ${quien}</small>` : ''}
+            <span>${esc(Servicio.porQueNoSale() || 'Sin detalle todavía.')}</span>
+            ${quien ? `<small>Entraste como ${esc(quien)}</small>` : ''}
             <small>Lo que anotaste no se pierde: sale solo en cuanto se resuelva.</small>`);
         return;
     }
@@ -226,8 +226,8 @@ function pintarAlarma(faltan) {
         <strong><i class="fas fa-ban"></i> ${rechazadas} que la nube rechaza</strong>
         <span>No van a salir con esta cuenta. Casi siempre son de cuando
               este celular se usó con otro correo.</span>
-        ${cuales ? `<span>${cuales}</span>` : ''}
-        ${quien ? `<small>Entraste como ${quien}</small>` : ''}
+        ${cuales ? `<span>${esc(cuales)}</span>` : ''}
+        ${quien ? `<small>Entraste como ${esc(quien)}</small>` : ''}
         <span class="srv-alarma-btns">
             <button data-rechazadas="descartar">Descartar</button>
             <button data-rechazadas="reintentar">Reintentar</button>
@@ -369,9 +369,9 @@ function pintarNoLlego(faltan) {
         return `
         <div class="nollego-uno ${x.escrito ? 'escrito' : ''}">
             <strong><i class="fas fa-triangle-exclamation"></i>
-                ${varios ? juntos.length + ' ' + x.varios : x.escrito ? x.uno : `${x.codigo} ${x.uno}`}</strong>
-            ${varios ? `<span>${juntos.map(y => y.codigo).join(' &nbsp;·&nbsp; ')}</span>` : ''}
-            <span>${x.detalle}</span>
+                ${varios ? juntos.length + ' ' + x.varios : x.escrito ? esc(x.uno) : `${esc(x.codigo)} ${esc(x.uno)}`}</strong>
+            ${varios ? `<span>${juntos.map(y => esc(y.codigo)).join(' &nbsp;·&nbsp; ')}</span>` : ''}
+            <span>${esc(x.detalle)}</span>
             <div class="nollego-btns">${x.escrito
                 ? `<button data-escrito-borrar="${esc(x.escrito)}">Borrarlo</button>
                    <button class="fuerte" data-escrito-abrir="${esc(x.escrito)}">Abrirlo</button>`
@@ -467,9 +467,9 @@ function pintarEntrantes() {
                         <span>hace ${espera} min · ${money(total)}</span>
                     </div>
                     <div class="entrante-items">
-                        ${e.items.map(i => `${i.cantidad} ${i.nombre}`).join(' · ')}
+                        ${e.items.map(i => `${i.cantidad} ${esc(i.nombre)}`).join(' · ')}
                     </div>
-                    ${e.nota ? `<div class="entrante-nota">${e.nota}</div>` : ''}
+                    ${e.nota ? `<div class="entrante-nota">${esc(e.nota)}</div>` : ''}
                     <div class="entrante-btns">
                         <button class="btn-descartar" data-descartar="${e.llave}">Descartar</button>
                         <button class="btn-confirmar-e" data-confirmar="${e.llave}">
@@ -890,7 +890,8 @@ function pintarRevision() {
                 <div><a href="tel:${esc(String(p.telefono).replace(/[^0-9+]/g, ''))}">${esc(p.telefono)}</a></div>
                 ${partes.length ? `<div>${esc(partes.join(', '))}</div>` : ''}
                 ${p.referencia ? `<div class="rev-nota">${esc(p.referencia)}</div>` : ''}
-                ${p.maps && /^https:\/\//.test(p.maps) ? `<a class="rev-maps" href="${esc(p.maps)}" target="_blank" rel="noopener noreferrer">
+                ${p.maps && !Servicio.esMapsDeGoogle(p.maps) ? `<div class="rev-nota">El enlace que mandó no es de Google Maps: pídele la ubicación por teléfono.</div>` : ''}
+                ${Servicio.esMapsDeGoogle(p.maps) ? `<a class="rev-maps" href="${esc(p.maps)}" target="_blank" rel="noopener noreferrer">
                     <i class="fas fa-location-dot"></i> Abrir en Google Maps</a>` : ''}
             </div>`;
     }
@@ -1247,7 +1248,7 @@ function pintarLlevar() {
                 const desde  = Math.round((Date.now() - s.creado) / 60000);
                 return `
                 <button class="llevar-card" data-sesion="${s.id}">
-                    <span class="llevar-nombre">${s.nombre || 'Sin nombre'}</span>
+                    <span class="llevar-nombre">${esc(s.nombre || 'Sin nombre')}</span>
                     <span class="llevar-saldo">${money(cuenta.saldo)}</span>
                     <span class="llevar-tiempo">${desde} min</span>
                 </button>`;
@@ -1314,7 +1315,7 @@ function pintarTandasPrevias() {
             ${tandas.map(previaHtml).join('')}
 
             <div class="previa-cuenta">
-                <span>${esMesa ? 'Cuenta de la mesa' : 'Cuenta de ' + Servicio.nombreDeCuenta(r)}</span>
+                <span>${esMesa ? 'Cuenta de la mesa' : 'Cuenta de ' + esc(Servicio.nombreDeCuenta(r))}</span>
                 <strong>${money(cuenta.saldo)}</strong>
                 ${Servicio.puedeCobrar() ? `
                     <button class="btn-cobrar-abrir" data-cobrar="1">
@@ -1350,7 +1351,7 @@ function previaHtml(c) {
     return `
         <div class="previa ${c.estado === 'entregado' ? 'entregada' : ''}">
             <div class="previa-top">
-                <strong>${c.codigo || Servicio.codigoDe(c)}</strong>
+                <strong>${esc(c.codigo || Servicio.codigoDe(c))}</strong>
                 <span class="previa-estado">${estadoDeTanda(c)}</span>
             </div>
             <div class="previa-items">${Servicio.agrupar(c.items).map(lineaCorta).join(' · ')}</div>
@@ -1401,7 +1402,7 @@ const cartelPermiso = (permiso, id) =>
 
 const textoPermiso = p => `
     <i class="fas ${p.modo !== 'todo' ? 'fa-lock' : p.restan ? 'fa-stopwatch' : 'fa-check'}"></i>
-    <span>${p.motivo}${p.modo === 'acompanantes' && p.posicion ? ` <em>(va en la posición ${p.posicion})</em>` : ''}</span>`;
+    <span>${esc(p.motivo)}${p.modo === 'acompanantes' && p.posicion ? ` <em>(va en la posición ${p.posicion})</em>` : ''}</span>`;
 
 /* Con qué permiso se dibujó cada tanda. Mientras corren los minutos de
    cambio total, el cartel cuenta hacia atrás cada segundo sin volver a
@@ -1424,13 +1425,13 @@ function contarHaciaAtras() {
 }
 
 const lineaCorta = it =>
-    `${it.cantidad} ${Servicio.nombreDeItem(it)}${it.llevar ? ' 🥡' : ''}`;
+    `${it.cantidad} ${esc(Servicio.nombreDeItem(it))}${it.llevar ? ' 🥡' : ''}`;
 
 /** La menestra con la que salió la tanda, y lo que le falte o sobre. */
 function menestraPrevia(c) {
     const m = Servicio.menestraDeComanda(c);
     if (!m) return '';
-    const dicho = m.partes.map(p => `${p.cantidad} de ${p.nombre}`).join(' · ') || 'sin decir';
+    const dicho = m.partes.map(p => `${p.cantidad} de ${esc(p.nombre)}`).join(' · ') || 'sin decir';
     const aviso = m.faltan ? cuantasFaltan(m.faltan) : m.sobran ? cuantasSobran(m.sobran) : '';
     return `
         <div class="previa-menestra ${aviso ? 'pendiente' : ''}">
@@ -1548,10 +1549,10 @@ function leerTecleo() {
     cont.innerHTML = interpretar(texto).map(r => r.error
         ? `<span class="lee mal">“${r.token}” no existe</span>`
         : r.sinStock
-            ? `<span class="lee mal">${r.plato.nombre}: se acabó</span>`
+            ? `<span class="lee mal">${esc(r.plato.nombre)}: se acabó</span>`
             : r.tope !== undefined
-                ? `<span class="lee mal">${r.plato.nombre}: solo quedan ${r.tope}</span>`
-                : `<span class="lee bien">${r.cantidad} × ${r.plato.nombre}</span>`
+                ? `<span class="lee mal">${esc(r.plato.nombre)}: solo quedan ${r.tope}</span>`
+                : `<span class="lee bien">${r.cantidad} × ${esc(r.plato.nombre)}</span>`
     ).join('');
 }
 
@@ -1597,7 +1598,7 @@ function pintarRapidos() {
         [...platos, ...jugos].map(p => `
             <button class="rapido ${seVende(p) ? '' : 'sin-stock'}" data-plato="${p.id}"
                     ${seVende(p) ? '' : 'disabled'}>
-                <span class="rapido-nom">${Servicio.nombreInterno(p.id, p.nombre)}</span>
+                <span class="rapido-nom">${esc(Servicio.nombreInterno(p.id, p.nombre))}</span>
                 <span class="rapido-pre">${avisoDeStock(p) || money(p.precio)}</span>
             </button>`).join('') +
         `<button class="rapido otra" id="btn-otra-bebida">
@@ -1612,11 +1613,11 @@ function pintarTodoElMenu() {
         if (!platos.length) return '';
         return `
             <div class="tm-cat">
-                <h3>${cat.nombre}</h3>
+                <h3>${esc(cat.nombre)}</h3>
                 ${platos.map(p => `
                     <button class="tm-plato ${seVende(p) ? '' : 'sin-stock'}" data-plato="${p.id}"
                             ${seVende(p) ? '' : 'disabled'}>
-                        <span>${Servicio.nombreInterno(p.id, p.nombre)}</span>
+                        <span>${esc(Servicio.nombreInterno(p.id, p.nombre))}</span>
                         <span class="tm-pre">${avisoDeStock(p) || money(p.precio)}</span>
                     </button>`).join('')}
             </div>`;
@@ -1734,14 +1735,14 @@ function pintarBorrador() {
             <div class="editando-aviso">
                 <i class="fas fa-pen"></i>
                 <div>
-                    Corrigiendo <b>${editandoTanda.codigo}</b>
+                    Corrigiendo <b>${esc(editandoTanda.codigo)}</b>
                     ${loQueSePuede()}
                 </div>
             </div>
             ${editandoTanda.permiso ? cartelPermiso(editandoTanda.permiso, 'permiso-edicion') : ''}
             ${editandoTanda.aviso ? `
                 <div class="editando-cambio">
-                    <i class="fas fa-triangle-exclamation"></i> <span>${editandoTanda.aviso}</span>
+                    <i class="fas fa-triangle-exclamation"></i> <span>${esc(editandoTanda.aviso)}</span>
                 </div>` : ''}` : ''}
         ${escritoDesde && !editandoTanda ? `
             <div class="editando-cambio">
@@ -1810,7 +1811,7 @@ const filaTarrina = t => `
     <div class="bitem automatico">
         <div class="bitem-cant"><span>${t.cuantas}</span></div>
         <div class="bitem-info">
-            <span class="bitem-nom">${t.plato.nombre}</span>
+            <span class="bitem-nom">${esc(t.plato.nombre)}</span>
             <span class="bitem-det">se agrega sola para lo que se llevan</span>
         </div>
         <span class="bitem-pre">${money(t.importe)}</span>
@@ -1826,7 +1827,7 @@ function bitemHtml(it) {
         <div class="bitem bloqueado">
             <div class="bitem-cant"><span>${it.cantidad}</span></div>
             <div class="bitem-info">
-                <span class="bitem-nom">${Servicio.nombreDeItem(it)}</span>
+                <span class="bitem-nom">${esc(Servicio.nombreDeItem(it))}</span>
                 ${detalleItem(it, false) || `<span class="bitem-det">${
                     !editandoTanda || editandoTanda.modo === 'acompanantes' ? 'ya está en la parrilla'
                     : editandoTanda.entregado ? 'ya se sirvió' : 'ya salió de la parrilla'}</span>`}
@@ -1842,7 +1843,7 @@ function bitemHtml(it) {
         <div class="bitem fijo" data-uid="${it.uid}">
             <div class="bitem-cant"><i class="fas fa-lock" title="La proteína ya no se cambia"></i><span>${it.cantidad}</span></div>
             <div class="bitem-info" data-mod="${it.uid}">
-                <span class="bitem-nom">${Servicio.nombreDeItem(it)}</span>
+                <span class="bitem-nom">${esc(Servicio.nombreDeItem(it))}</span>
                 ${detalleItem(it, false)}
                 <span class="bitem-abre">Cambiar acompañantes</span>
             </div>
@@ -1862,7 +1863,7 @@ function bitemHtml(it) {
                 <button data-mas="${it.uid}" aria-label="Agregar uno">+</button>
             </div>
             <div class="bitem-info" data-mod="${it.uid}">
-                <span class="bitem-nom">${Servicio.nombreDeItem(it)}</span>
+                <span class="bitem-nom">${esc(Servicio.nombreDeItem(it))}</span>
                 ${aparte ? '<span class="bitem-aparte">tanda nueva</span>' : ''}
                 ${detalleItem(it, faltaElegir)}
             </div>
@@ -1976,7 +1977,7 @@ function filaMenestraMesa() {
         <div class="bitem menestra-mesa">
             <div class="bitem-info" data-menestra-mesa="1">
                 <span class="bitem-nom">Menestra de la mesa</span>
-                <span class="bitem-det">${dicho}</span>
+                <span class="bitem-det">${esc(dicho)}</span>
             </div>
             <button class="previa-editar" data-menestra-mesa="1"><i class="fas fa-pen"></i> Cambiar</button>
         </div>`;
@@ -1985,7 +1986,7 @@ function filaMenestraMesa() {
 /** Las fichas de la hoja de un plato, para cuando la dicen al principio. */
 const fichasMenestra = actual => Servicio.clasesMenestra().map(clase => `
     <button class="ficha-men ${actual === clase ? 'on' : ''}" data-men="${clase}">
-        ${Servicio.nombreMenestra(clase)}</button>`).join('');
+        ${esc(Servicio.nombreMenestra(clase))}</button>`).join('');
 
 /** Una ficha de la hoja del plato abierto. Tocar la que ya está la quita. */
 function tocarMenestra(clase) {
@@ -2122,7 +2123,7 @@ function pintarPregunta() {
         ${deLaMesa(nuevas, 'nuevas', mesa ? 'de la tanda nueva' : 'en la mesa')}
         ${pregunta.lineas.map((l, i) => `
             <div class="men-plato">
-                <span class="men-nom">${l.cantidad} ${l.nombre}${l.detalle}</span>
+                <span class="men-nom">${l.cantidad} ${esc(l.nombre)}${l.detalle}</span>
                 ${contadorLenteja(l, i)}
             </div>`).join('')}
         <p class="men-resumen"><b>${lenteja}</b> de lenteja · <b>${total - lenteja}</b> de frejol</p>
@@ -2264,15 +2265,15 @@ function guardarSitioAlPie() {
 /** La línea chica de abajo: lo que se le quitó, el término, si es para llevar. */
 function detalleItem(it, faltaElegir) {
     const partes = [];
-    if (it.elegidas.length) partes.push(it.elegidas.map(id => (Store.findPlato(id) || {}).nombre).join(' + '));
+    if (it.elegidas.length) partes.push(esc(it.elegidas.map(id => (Store.findPlato(id) || {}).nombre).join(' + ')));
     if (faltaElegir)        partes.push('<b class="falta">falta elegir las carnes</b>');
-    if (it.cambio)          partes.push(Servicio.comoSeSirve(it));
-    if (it.sin.length)      partes.push(it.sin.map(g => 'sin ' + (GUARNICIONES[g] || g)).join(' · '));
-    if (it.termino)         partes.push(it.termino);
+    if (it.cambio)          partes.push(esc(Servicio.comoSeSirve(it)));
+    if (it.sin.length)      partes.push(esc(it.sin.map(g => 'sin ' + (GUARNICIONES[g] || g)).join(' · ')));
+    if (it.termino)         partes.push(esc(it.termino));
     if (it.llevar)          partes.push('🥡 para llevar');
     const menestra = Servicio.menestraFija(it) || it.menestra;
-    if (menestra)           partes.push('menestra de ' + Servicio.nombreMenestra(menestra));
-    if (it.nota)            partes.push(it.nota);
+    if (menestra)           partes.push('menestra de ' + esc(Servicio.nombreMenestra(menestra)));
+    if (it.nota)            partes.push(esc(it.nota));
 
     return partes.length ? `<span class="bitem-det">${partes.join(' · ')}</span>` : '';
 }
@@ -2324,7 +2325,7 @@ function abrirMod(uid) {
         bloques.push(`
             <div class="mod-fijo">
                 <i class="fas fa-lock"></i>
-                <span><b>${Servicio.nombreDeItem(it)}${como ? ' · ' + como : ''}</b>
+                <span><b>${esc(Servicio.nombreDeItem(it))}${como ? ' · ' + esc(como) : ''}</b>
                       ya está en la parrilla y no se cambia. Aquí van sus acompañantes.</span>
             </div>`);
     }
@@ -2344,7 +2345,7 @@ function abrirMod(uid) {
                         const hay = c && seVende(c);
                         return `<button class="chip ${veces ? 'on' : ''} ${hay ? '' : 'sin-stock'}"
                                         data-elegir="${id}" ${hay ? '' : 'disabled'}>
-                                    ${c ? c.nombre : id}${veces > 1 ? ` ×${veces}` : ''}
+                                    ${esc(c ? c.nombre : id)}${veces > 1 ? ` ×${veces}` : ''}
                                     ${hay ? '' : ' <em>se acabó</em>'}
                                 </button>`;
                     }).join('')}
@@ -2366,14 +2367,14 @@ function abrirMod(uid) {
                 <div class="mod-chips">
                     ${guarnicion.map(g => `
                         <button class="chip ${it.sin.includes(g) ? 'on' : ''}" data-sin="${g}">
-                            sin ${GUARNICIONES[g] || g}
+                            sin ${esc(GUARNICIONES[g] || g)}
                         </button>`).join('')}
                 </div>
                 ${cambios.length ? `
                     <div class="mod-chips">
                         ${cambios.map(c => `
                             <button class="chip grande forma ${it.cambio === c.id ? 'on' : ''}" data-cambio="${c.id}">
-                                ${c.etiqueta}
+                                ${esc(c.etiqueta)}
                             </button>`).join('')}
                     </div>` : ''}
                 <p class="mod-nota">El precio no cambia: la cocina aumenta lo demás.</p>
@@ -2415,7 +2416,7 @@ function abrirMod(uid) {
         ${fijo ? '' : `
         <label class="campo-srv">
             <span>Nota para la cocina</span>
-            <input type="text" id="mod-nota" value="${(it.nota || '').replace(/"/g, '&quot;')}"
+            <input type="text" id="mod-nota" value="${esc(it.nota)}"
                    placeholder="Ej: bien jugosa" autocomplete="off">
         </label>`}`);
 
@@ -2463,7 +2464,7 @@ function abrirOtraBebida() {
     const extras = Servicio.getExtras();
     $('bebida-guardadas').innerHTML = extras.length
         ? `<div class="mod-chips">${extras.map(e => `
-              <button class="chip" data-extra="${e.id}">${e.nombre} <b>${money(e.precio)}</b></button>`).join('')}
+              <button class="chip" data-extra="${esc(e.id)}">${esc(e.nombre)} <b>${money(e.precio)}</b></button>`).join('')}
            </div>`
         : '';
     $('bebida-nombre').value = '';
@@ -2807,15 +2808,15 @@ function avisarRecorte(recortes, quedoAlgo, comanda) {
     $('recorte-cuerpo').innerHTML = `
         <p class="recorte-por">
             Otro celular acaba de tomar
-            ${[...new Set(recortes.map(r => r.producto.toLowerCase()))].join(' y ')}
+            ${esc([...new Set(recortes.map(r => r.producto.toLowerCase()))].join(' y '))}
             mientras escribías este pedido.
         </p>
 
         <div class="recorte-bloque malo">
             <h3>NO se mandó</h3>
             <ul>
-                ${nada.map(r => `<li>${r.pedidos} ${r.nombre}</li>`).join('')}
-                ${medio.map(r => `<li>${r.pedidos - r.entraron} de ${r.pedidos} ${r.nombre}</li>`).join('')}
+                ${nada.map(r => `<li>${r.pedidos} ${esc(r.nombre)}</li>`).join('')}
+                ${medio.map(r => `<li>${r.pedidos - r.entraron} de ${r.pedidos} ${esc(r.nombre)}</li>`).join('')}
             </ul>
         </div>
 
@@ -2971,13 +2972,13 @@ function pintarCobrar() {
         const clave = l.platoId + '|' + l.precio;
         const puestas = seleccion.get(clave) || 0;
         return `
-            <div class="clinea ${puestas ? 'activa' : ''}" data-linea="${clave}">
+            <div class="clinea ${puestas ? 'activa' : ''}" data-linea="${esc(clave)}">
                 <div class="clinea-info">
-                    <span class="clinea-nom">${l.nombre}</span>
+                    <span class="clinea-nom">${esc(l.nombre)}</span>
                     <span class="clinea-pre">${money(l.precio)} · quedan ${l.pendiente}</span>
                 </div>
                 <div class="clinea-cant">
-                    <button data-cmenos="${clave}" aria-label="Menos">−</button>
+                    <button data-cmenos="${esc(clave)}" aria-label="Menos">−</button>
                     <span>${puestas}</span>
                     <button data-cmas="${clave}" data-max="${l.pendiente}" aria-label="Más">+</button>
                 </div>
@@ -3135,7 +3136,7 @@ function abrirTipo() {
     /* Si no se puede, se dice por qué y no se dibuja ningún botón. Un
        botón que rebota enseña a desconfiar de la pantalla. */
     if (!puede.ok) {
-        $('mover-cuerpo').innerHTML = `<p class="mod-nota bloqueo">${puede.motivo}</p>`;
+        $('mover-cuerpo').innerHTML = `<p class="mod-nota bloqueo">${esc(puede.motivo)}</p>`;
         $('hoja-mover').classList.add('open');
         return;
     }

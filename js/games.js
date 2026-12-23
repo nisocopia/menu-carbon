@@ -32,6 +32,26 @@ function startGame(game) {
     else if (game === 'puzzle') startPuzzle();
 }
 
+/* Los botones dicen qué hacen con data-juego. No llevan onclick: la
+   página solo corre código de los archivos .js (ver la política de
+   seguridad arriba en index.html). */
+const BOTONES_JUEGO = {
+    'abrir':        openGamesHub,
+    'cerrar':       closeGamesHub,
+    'volver':       backToHub,
+    'memory':       () => startGame('memory'),
+    'ruleta':       () => startGame('ruleta'),
+    'puzzle':       () => startGame('puzzle'),
+    'otra-memoria': () => startMemory(),
+    'girar':        () => spinRuleta(),
+    'otro-puzzle':  () => initPuzzle()
+};
+
+document.addEventListener('click', e => {
+    const b = e.target.closest('[data-juego]');
+    if (b) BOTONES_JUEGO[b.dataset.juego]();
+});
+
 // ============ MEMORIA ============
 // Las fotos salen del menú real: al cambiar de restaurante no se toca nada aquí.
 const memoryImages = Store.getPlatosPublicos()

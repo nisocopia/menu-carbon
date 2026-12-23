@@ -203,7 +203,7 @@ function pintarLlevar(turnos) {
                 return `
                 <button class="sllevar" data-sesion="${s.id}">
                     <span class="smesa-turno">${turnos[s.id] || '·'}</span>
-                    <span class="sllevar-nom">${s.nombre || 'Sin nombre'}</span>
+                    <span class="sllevar-nom">${esc(s.nombre || 'Sin nombre')}</span>
                     <span class="sllevar-platos">${platos} ${platos === 1 ? 'plato' : 'platos'}</span>
                 </button>`;
             }).join('')}
@@ -423,7 +423,7 @@ function verCuenta(sesionId, titulo) {
     $('hoja-cuerpo').innerHTML = tandas.length ? tandas.map(c => `
         <div class="vmesa-tanda ${c.estado === 'entregado' ? 'servida' : ''}">
             <div class="vmesa-top">
-                <strong>${c.codigo || Servicio.codigoDe(c)}</strong>
+                <strong>${esc(c.codigo || Servicio.codigoDe(c))}</strong>
                 <span>${c.estado === 'entregado' ? 'ya salió' : 'en preparación'}</span>
             </div>
             <ul class="vmesa-items">
@@ -431,18 +431,18 @@ function verCuenta(sesionId, titulo) {
                     <li>
                         <span class="vmesa-cant">${it.cantidad}</span>
                         <span>
-                            ${Servicio.nombreDeItem(it)}
+                            ${esc(Servicio.nombreDeItem(it))}
                             ${it.llevar ? '<em>🥡 para llevar</em>' : ''}
-                            ${it.cambio ? `<em>${Servicio.comoSeSirve(it)}</em>` : ''}
+                            ${it.cambio ? `<em>${esc(Servicio.comoSeSirve(it))}</em>` : ''}
                             ${(it.sin && it.sin.length)
-                                ? `<em>sin ${it.sin.map(g => GUARNICIONES[g] || g).join(', ')}</em>` : ''}
-                            ${it.menestra ? `<em>menestra de ${Servicio.nombreMenestra(it.menestra)}</em>` : ''}
-                            ${it.termino ? `<em>${it.termino}</em>` : ''}
+                                ? `<em>sin ${esc(it.sin.map(g => GUARNICIONES[g] || g).join(', '))}</em>` : ''}
+                            ${it.menestra ? `<em>menestra de ${esc(Servicio.nombreMenestra(it.menestra))}</em>` : ''}
+                            ${it.termino ? `<em>${esc(it.termino)}</em>` : ''}
                         </span>
                     </li>`).join('')}
             </ul>
             ${menestraDeLaMesa(c)}
-            ${c.nota ? `<div class="vmesa-nota">${c.nota}</div>` : ''}
+            ${c.nota ? `<div class="vmesa-nota">${esc(c.nota)}</div>` : ''}
         </div>`).join('')
         : '<p class="hoja-nota">Todavía no ha pedido nada.</p>';
 
@@ -460,8 +460,8 @@ function menestraDeLaMesa(c) {
     const ver = m.mesa || { titulo: 'Menestra', partes: m.partes };
     const aviso = m.faltan ? ` · ${m.faltan === 1 ? 'falta' : 'faltan'} ${m.faltan}`
                 : m.sobran ? ` · ${m.sobran === 1 ? 'sobra' : 'sobran'} ${m.sobran}` : '';
-    return `<div class="vmesa-menestra ${aviso ? 'pendiente' : ''}">${ver.titulo}:
-        ${ver.partes.map(p => `<b>${p.cantidad}</b> de ${p.nombre}`).join(' · ') || 'sin decir'}${aviso}</div>`;
+    return `<div class="vmesa-menestra ${aviso ? 'pendiente' : ''}">${esc(ver.titulo)}:
+        ${ver.partes.map(p => `<b>${p.cantidad}</b> de ${esc(p.nombre)}`).join(' · ') || 'sin decir'}${aviso}</div>`;
 }
 
 const cerrarMesa = () => $('hoja-mesa').classList.remove('open');
