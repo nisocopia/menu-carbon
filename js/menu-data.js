@@ -300,6 +300,9 @@ const PRODUCTOS = {
    - soloMesero: la categoria existe y se puede pedir desde la comanda,
                 pero NO aparece en el menu del comensal. Para lo que no
                 se anuncia: el menu de ninos, precios especiales.
+   - infantil:  los platos para niños. En la carta salen al final, cerrados
+                y con el aviso de que son para niños; nunca entre los demás
+                ni en las sugerencias.
    - usa:       de qué producto sale, para el stock. Varios platos pueden
                 compartirlo: el asado, el apanado, el junior y la porción
                 salen todos del mismo pollo. El plato que no lo declara es
@@ -373,11 +376,12 @@ const MENU = [
         icono: 'fa-child',
         descripcion: 'Porción para niños.',
         estilo: 'lista',
-        /* No sale en el menú del comensal: se pide diciéndoselo al mesero.
-           Es porción de niño y vale menos, así que puesta en la carta un
-           adulto pide el junior — come menos y el local gana menos. Los
-           restaurantes con menú infantil lo manejan igual. */
-        soloMesero: true,
+        /* En la carta del comensal sale ESCONDIDA: al final de todo,
+           cerrada, y diciendo que son platos para niños. Es porción de
+           niño y vale menos, así que puesta a la vista un adulto pide el
+           junior — come menos y el local gana menos. Si se prefiere que
+           no salga de ninguna forma: soloMesero en vez de infantil. */
+        infantil: true,
         estacion: 'asador',                 // los de parrilla; los otros lo cambian abajo
         cubierto: true,                     // el niño se sienta a comer: cuenta cubierto
         tarrina: true,                      // porción de niño, pero si se la llevan va en tarrina

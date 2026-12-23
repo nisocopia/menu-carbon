@@ -415,15 +415,23 @@ tercera es la única que decide**, y sin ella lo demás es decoración.
 
 ### Lo que no se anuncia
 
-Los **juniors no salen en el menú del comensal**. Son porción de niño y
-valen menos: puestos en la carta, un adulto pide el junior, come menos y el
-local gana menos. Se piden diciéndoselo al mesero, como en cualquier
-restaurante con menú infantil.
+Los **platos para niños** (los juniors) están en la carta del comensal, pero
+**escondidos**: al final de todo, después de las bebidas, en una línea cerrada
+que dice *"¿Vienes con niños? Ver platos para niños"*, y al abrirla, *"Son
+platos solo para niños: porciones pequeñas"*. Son porción de niño y valen
+menos: puestos a la vista, un adulto pide el junior, come menos y el local gana
+menos. Por eso tampoco salen en las categorías de arriba, ni en las
+sugerencias, ni en la ruleta de "¿Qué pido hoy?".
 
-Se hace con `soloMesero: true` en la categoría. Esa categoría se puede pedir
-desde la comanda y el gerente le edita el precio en el panel, pero no aparece
-en la carta ni en la ruleta de "¿Qué pido hoy?". Sirve para cualquier cosa que
-exista pero no se anuncie.
+Si alguien los pide igual, en su pedido se lee *porción para niño*; si solo
+pidió eso, se le recuerda su plato (*"¿Y para ti?"*); y al mesero, al revisar
+el pedido, le sale *"confirma que es para un niño"*.
+
+Se hace con `infantil: true` en la categoría. Para que algo exista y **no salga
+de ninguna forma** en la carta —la tarrina, un precio especial— es
+`soloMesero: true`: se puede pedir desde la comanda y el gerente le edita el
+precio, pero el comensal no lo ve. Si se prefiere que los juniors vuelvan a ser
+solo para el mesero, basta con cambiarle una palabra por la otra.
 
 Los platos de cocina salen con su nombre (`M6 · 1 Camarón Ajillo`): nadie va a
 decir "un ka-jota" en voz alta.
@@ -1104,22 +1112,44 @@ solo. Queda guardada, así que la segunda vez ya es un toque.
 
 ## El flujo del comensal
 
-1. El cliente arma su pedido desde la mesa, **cada plato a su gusto**: sin
-   arroz, solo con patacones y ensalada, el término, las carnes del mixto, la
-   menestra, este para llevar.
-2. Antes de cerrar, el menú le sugiere acompañantes (**esto sube el ticket**),
-   pero no lo que acaba de quitar.
-3. Elige **para comer aquí** (y toca su mesa) o **para llevar** (y pone su
-   nombre). Si se lo lleva, ve antes de tocar cuánto suma la tarrina.
-4. Le sale un **código QR** en la pantalla: *"Muestra este código QR al
-   mesero para confirmar tu pedido"*. Mientras nadie lo escanea, lo puede
-   **cambiar**.
-5. El mesero lo **escanea** desde la comanda, ve el pedido con lo que eligió,
+1. Al entrar ve **los tres pasos**: elige tus platos, toca *Enviar*, muéstrale
+   el código al mesero. Si no es hora de pedir, ahí mismo dice desde cuándo.
+2. Arma su pedido, **cada plato a su gusto**: sin arroz, solo con patacones y
+   ensalada, el término, las carnes del mixto, la menestra, este para llevar.
+   El botón de cada plato dice cuántos lleva y deja quitarlo ahí mismo.
+3. Antes de enviar, el menú le sugiere algo de tomar si no lo ha pedido, y
+   acompañantes que su plato **no** trae (**esto sube el ticket**).
+4. Toca *Enviar* y **una sola pregunta**: en qué mesa está. Debajo, *Es para
+   llevar*, que dice cuánto suma la tarrina antes de tocarlo.
+5. Le sale un **código QR**: *"Falta un paso: muéstrale este código al
+   mesero"*. Mientras nadie lo escanea, lo puede **cambiar**.
+6. El mesero lo **escanea** desde la comanda, ve el pedido con lo que eligió,
    confirma la mesa y lo acepta o lo rechaza. Recién ahí sale a la parrilla y
    a la cocina.
-6. El cliente ve en su pantalla si se aceptó —y lo que no había, si faltó
-   algo—. Desde ese momento, **ese celular pide más, llama al mesero o pide la
-   cuenta sin volver a enseñar ningún código**.
+7. El cliente ve en su pantalla si se aceptó —y lo que no había, si faltó
+   algo—. Desde ese momento **pide más de un solo toque** (*Enviar a la mesa
+   4*), llama al mesero o pide la cuenta sin volver a enseñar ningún código.
+
+### Siempre se puede pedir otra vez
+
+*"Cuando el pedido está tomado y quiere pedir de nuevo, ya no deja."* Había
+varias formas de quedarse atascado, y todas terminaban igual: el cliente
+guardaba el celular y llamaba al mesero.
+
+| Lo que pasaba | Ahora |
+|---|---|
+| Se vaciaba el servicio con un pedido esperando: el celular lo daba por pendiente para siempre, y todo lo que quisiera sumar rebotaba | Se da cuenta solo, lo suelta y lo nuevo sale con lo de antes. Si no está pidiendo nada, la barra dice *"Tu pedido ya no está en el sistema"* y ofrece volver a enviarlo |
+| El mesero se lo tomaba de palabra: el celular no se enteraba y lo siguiente salía **con lo de antes otra vez** | *El mesero ya me lo anotó* lo quita. Y antes de enviar se ve lo que ya va: *"Ya pedido: 1 Chuleta"* |
+| La cuenta se cobraba y el celular seguía creyéndose en la mesa | *"Tu cuenta anterior ya se cerró. Dinos dónde estás ahora"*, con lo que eligió intacto |
+| Un celular con el reloj media hora adelantado: todo salía "vencido" al momento | Cuenta el tiempo desde que lo mandó, con su propio reloj |
+| El aviso de por qué no salió iba **detrás** de la ventana abierta | Va por encima de todo, y se quita con un toque |
+| Decía *"Tu pedido fue enviado"* cuando todavía no lo había visto nadie | *"Falta un paso"*, hasta que el mesero lo escanea |
+
+**Una sola barra, abajo, y siempre dice lo que sigue:** *Falta mostrarle el
+código al mesero* (en amarillo: le toca a él), *Le llegó al mesero, falta que lo
+acepte*, *El mesero todavía no lo acepta. Toca y llámalo* a los cuatro minutos,
+*Aceptado hace 5 min*. Antes había una pastilla arriba —encima de las
+categorías— y otra barra abajo, y a veces decían cosas distintas.
 
 ### Cada plato a su gusto
 
@@ -1142,7 +1172,7 @@ hoja lo dice.
 admite cada plato. La usa la carta para saber qué ofrecer, y la comanda para
 **limpiar lo que llega del celular del cliente**, que se puede cambiar a mano:
 lo que el plato no admite se cae, el nombre y el precio salen de la carta, y
-lo que no se anuncia —los juniors, la tarrina— no se pide desde el celular. A
+lo que no se anuncia —la tarrina— no se pide desde el celular. A
 la cocina le llega exactamente como si lo hubiera escrito el mesero, y el
 contador de arroz, las menestras y los cubiertos lo cuentan igual.
 
@@ -1168,7 +1198,7 @@ hasta que estén.
   proteína al fuego ahora mismo"*— a los ocho minutos, pasara lo que pasara.
   Esta pantalla no ve la cocina. Ahora dice cuándo se aceptó y cuánto **suelen**
   tardar esos platos (el campo `minutos`), y si pasa de eso, que puede llamar
-  al mesero.
+  al mesero. Veinte minutos después deja de preguntar: ya comió.
 - **Lo pedido desde este celular** no se llama "tu cuenta": la cuenta de la
   mesa la lleva el mesero y puede tener lo que pidieron otros.
 
@@ -1178,11 +1208,14 @@ Mandar un segundo pedido **borraba el primero** de ese celular: el código que
 esperaba desaparecía de la pantalla y quedaba en la nube sin que nadie pudiera
 enseñarlo. Ahora, con un pedido esperando:
 
-- **Sumar a mi pedido** — lo nuevo se junta con lo que esperaba en un código
+- **Enviar todo junto** — lo nuevo se junta con lo que esperaba en un código
   nuevo, y el viejo se retira **en la misma escritura**. Nunca hay dos
-  versiones del mismo pedido delante del mesero.
+  versiones del mismo pedido delante del mesero. Lo que ya iba se ve arriba, en
+  el mismo pedido, y el total es el de las dos cosas.
 - **Cambiar mi pedido** — se retira primero, para que el mesero no acepte la
   versión vieja mientras se cambia, y lo que tenía vuelve al carrito.
+- **El mesero ya me lo anotó** — se lo dijo de palabra: se quita del celular
+  para que la cocina no lo haga dos veces.
 
 Si el mesero se adelantó y ya lo aceptó, no se toca: se le dice al cliente y
 lo nuevo sale aparte, sin repetir lo que ya va a la cocina. El mesero que

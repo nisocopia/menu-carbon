@@ -3889,7 +3889,7 @@ function probarQueNoSePierdeElCarrito() {
     const antes = (app.match(/function confirmarPedido\([\s\S]*?\n\}/) || [''])[0];
     comprobar('el horario se avisa antes de preguntar la mesa',
         antes.indexOf('horaDePedir') >= 0 &&
-        antes.indexOf('horaDePedir') < antes.indexOf('mesa-modal'), true);
+        antes.indexOf('horaDePedir') < antes.indexOf('preguntarMesa'), true);
 }
 
 function probarQueElCerrojoNoSeAtasca() {
@@ -6852,7 +6852,8 @@ function probarPlatoDelComensal() {
     comprobar('el mixto con sus dos carnes', limpio({ id: 'm1', elegidas: ['p5', 'p2'] }).elegidas, ['p5', 'p2']);
     comprobar('con una sola, falta escoger', (x => [x.elegidas, x.faltaElegir])(limpio({ id: 'm1', elegidas: ['p5'] })), [[], true]);
     comprobar('con una carne que no es de ese mixto, también', limpio({ id: 'm1', elegidas: ['p5', 'p3'] }).faltaElegir, true);
-    comprobar('lo que no se anuncia no se pide desde la carta', [limpio({ id: 'j1' }, { publico: true }), limpio({ id: 't1' }, { publico: true })], [null, null]);
+    comprobar('lo que no se anuncia no se pide desde la carta', limpio({ id: 't1' }, { publico: true }), null);
+    comprobar('los platos para niños sí: están en la carta, escondidos', limpio({ id: 'j1' }, { publico: true }).nombre, 'Junior de Pollo');
     comprobar('lo que no tiene precio, tampoco', limpio({ id: 'b10' }), null);
     comprobar('cantidad entre 1 y 50', [limpio({ id: 'p5', cantidad: 0 }).cantidad, limpio({ id: 'p5', cantidad: 99 }).cantidad], [1, 50]);
     comprobar('en palabras, como lo lee cualquiera',
@@ -7101,6 +7102,9 @@ async function probarRevisionConLoElegido() {
     comprobar('el pedido de más dice a qué cuenta va y no pide escoger mesa', [/Mesa 6/.test(html), /Se suma a su cuenta/.test(html), /data-rev-mesa/.test(html)], [true, true, false]);
     corre(`revisando.cuenta = null; pintarRevision()`);
     comprobar('si la cuenta ya no está, avisa antes de colgárselo a una mesa', /No encuentro la cuenta de este celular/.test(nodo('pedido-cuerpo').innerHTML), true);
+    revisar([{ platoId: 'j1', nombre: 'Junior de Pollo', precio: 2.5, cantidad: 1 }]);
+    corre(`pintarRevision()`);
+    comprobar('un plato para niño le llega dicho al mesero', /confirma que es para un niño/.test(nodo('pedido-cuerpo').innerHTML), true);
     comprobar('el mesero se entera si el cliente retiró el pedido', /cambió o retiró/.test(corre(`MOTIVO_QR.cancelado`)), true);
 }
 
@@ -7147,7 +7151,7 @@ function pantallaCarta(espejo) {
     ['js/menu-data.js', 'js/store.js', 'js/servicio.js', 'js/app.js', 'js/tracker.js']
         .forEach(f => vm.runInContext(fuente(f), ctx, { filename: f }));
     vm.runInContext('CFG = Store.getConfig()', ctx);
-    return { nodo, corre: e => vm.runInContext(e, ctx), guardado };
+    return { nodo, corre: e => vm.runInContext(e, ctx), guardado, ctx };
 }
 
 async function probarCartaDelComensal() {
@@ -7193,12 +7197,12 @@ async function probarCartaDelComensal() {
     comprobar('y la tarrina sale con su nombre', /1 Tarrina/.test(nodo('cart-items').innerHTML), true);
     corre(`carrito = []; agregarPlato('p5', true); agregarPlato('b3', true)`);
     comprobar('todo para llevar: la tarrina del pollo, no de la cola', corre(`totalCarrito(true)`), 4.25);
-    corre(`pintarPaso('como')`);
-    comprobar('y se dice antes de escoger "para llevar"', /\+\$0\.25 de tarrina/.test(nodo('mesa-panel').innerHTML), true);
+    corre(`pintarPaso('mesa')`);
+    comprobar('y se dice en el mismo botón de "para llevar"', /\+\$0\.25 de tarrina/.test(nodo('mesa-panel').innerHTML), true);
 
     // Lo que se manda
     corre(`carrito = [renglon({ id: 'p1', nombre: 'Carne Asada', precio: 3.5, cantidad: 1, sin: ['arroz'], termino: 'jugosa', menestra: 'lenteja' }),
-                      renglon({ id: 'j1', nombre: 'Junior de Pollo', precio: 2.5, cantidad: 1 })]`);
+                      renglon({ id: 't1', nombre: 'Tarrina', precio: 0.25, cantidad: 1 })]`);
     comprobar('se manda limpio, y lo que no se anuncia no sale de la carta',
         corre(`platosParaMandar(carrito, false).map(i => [i.platoId, i.sin, i.termino, i.menestra])`), [['p1', ['arroz'], 'jugosa', 'lenteja']]);
 
@@ -7207,8 +7211,11 @@ async function probarCartaDelComensal() {
     comprobar('el celular guarda su llave, no el código del QR', corre(`miMesa().llave`), 'K'.repeat(22));
     comprobar('y con ella pide lo siguiente', corre(`pedirParaMiMesa(miMesa()).pase`), 'K'.repeat(22));
     comprobar('aceptado el pedido, el celular sabe su mesa: la que puso el mesero', corre(`[miMesa().mesa, miMesa().tipo]`), [3, 'mesa']);
-    corre(`pintarPaso('mas')`);
-    comprobar('y lo siguiente se pide para esa mesa, sin código', /Mesa 3/.test(nodo('mesa-panel').innerHTML) && /sin escanear/.test(nodo('mesa-panel').innerHTML), true);
+    corre(`localStorage.setItem('menu_config', JSON.stringify({ pedirDesde: '', pedirHasta: '' }))`);
+    corre(`renderCarrito()`);
+    comprobar('y lo siguiente se pide para esa mesa, sin código',
+        [/Enviar a la mesa 3/.test(nodo('cart-confirmar').innerHTML), /sin mostrar ningún código/.test(nodo('cart-nota-envio').innerHTML),
+         /No estoy en la mesa 3/.test(nodo('cart-nota-envio').innerHTML)], [true, true, true]);
     corre(`const m = miMesa(); m.desde = Date.now() - 7 * 3600 * 1000; guardarLocal(LLAVE_MESA, m)`);
     comprobar('pasadas las horas, se olvida sola', corre(`miMesa()`), null);
 
@@ -7229,6 +7236,197 @@ async function probarCartaDelComensal() {
     corre(`recordarMesa({ codigo: '${'R'.repeat(22)}', llave: '${'J'.repeat(22)}', tipo: 'mesa', mesaFinal: 3, items: [], total: 1 })`);
     corre(`pintarTracker({ creado: Date.now() - 30 * 60000, aceptado: true, estimado: 15 })`);
     comprobar('y si pasa de eso, ofrece llamar al mesero', /llama al mesero/.test(nodo('order-status-text').textContent), true);
+    corre(`pintarTracker({ creado: Date.now() - 50 * 60000, aceptado: true, estimado: 15 })`);
+    comprobar('pero no le pregunta toda la noche: ya comió', nodo('order-status-text').textContent, 'Pide más, llama al mesero o pide la cuenta');
+}
+
+/* ============================================================
+   EL COMENSAL SIEMPRE PUEDE PEDIR OTRA VEZ
+
+   "Cuando el pedido está tomado y quiere pedir de nuevo, ya no deja."
+   Cada una de estas es una forma en la que un celular se quedaba
+   atascado, o en la que la cocina hacía dos veces lo mismo.
+   ============================================================ */
+
+async function probarQueElComensalSiemprePuedePedir() {
+    console.log('\n--- El comensal siempre puede pedir otra vez ---');
+    const COD = 'V'.repeat(22), LLA = 'L'.repeat(22);
+    const chuleta = { platoId: 'p2', nombre: 'Chuleta', precio: 4, cantidad: 1 };
+
+    /** Un celular con la nube que se le diga: `pedidos` es pedidosqr/, `deja` decide cada envío. */
+    const celularConNube = (pedidos, deja) => {
+        const c = pantallaCarta();
+        const mandados = [];
+        c.ctx.Sync.leer = async ruta => {
+            const m = /^pedidosqr\/([^/]+)(\/estado)?$/.exec(ruta);
+            if (m) { const p = pedidos[m[1]]; return p ? (m[2] ? p.estado : p) : null; }
+            return null;
+        };
+        c.ctx.Sync.todoONada = async rutas => {
+            mandados.push(rutas);
+            return deja(rutas, mandados.length) ? { ok: true, status: 200 } : { ok: false, status: 401 };
+        };
+        c.guardado.menu_config = JSON.stringify({ pedirDesde: '', pedirHasta: '' });
+        c.corre('CFG = Store.getConfig()');
+        const platosDe = rutas => { const p = rutas[Object.keys(rutas).find(k => /^pedidosqr\/[^/]+$/.test(k))]; return p.items.map(i => i.cantidad + ' ' + i.nombre); };
+        return Object.assign(c, { mandados, platosDe });
+    };
+    const esperando = (c, mas) => c.corre(`guardarLocal(LLAVE_QR, ${JSON.stringify(Object.assign({
+        clase: 'qr', codigo: COD, tipo: 'mesa', mesa: 4, nombre: '', pase: '', llave: LLA, items: [chuleta], nota: '',
+        total: 4, enviado: Date.now() - 60000, estado: 'pendiente' }, mas))})`);
+    const asienta = () => new Promise(r => setTimeout(r, 5));      // lo que el botón deja andando solo
+    const reemplazaAlgo = rutas => Object.keys(rutas).some(k => /\/estado$/.test(k));
+
+    // 1. Se vació el servicio con el pedido esperando: antes, nunca más podía pedir
+    let c = celularConNube({}, rutas => !reemplazaAlgo(rutas));
+    esperando(c);
+    c.corre(`agregarPlato('b3', true)`);
+    c.corre(`confirmarPedido()`); await asienta();
+    comprobar('si el que esperaba ya no existe, lo nuevo sale igual a la segunda', c.mandados.length, 2);
+    comprobar('con lo de antes también, que el cliente no lo quitó', c.platosDe(c.mandados[1]).sort(), ['1 Chuleta', '1 Cola personal']);
+    comprobar('y sin volver a nombrar al que ya no está', reemplazaAlgo(c.mandados[1]), false);
+    comprobar('el celular se queda con el nuevo', c.corre(`[pedidoQueEspera().codigo !== '${COD}', carrito.length]`), [true, 0]);
+
+    // 2. Se lo rechazaron y él suma algo: sale lo nuevo, no lo rechazado
+    c = celularConNube({ [COD]: { estado: 'rechazado', creado: Date.now() } }, rutas => !reemplazaAlgo(rutas));
+    esperando(c);
+    c.corre(`agregarPlato('b3', true)`);
+    await c.corre(`enviarConQR({ tipo: 'mesa', mesa: 4, nombre: '', pase: '', reemplaza: pedidoQueEspera(), juntar: true })`);
+    comprobar('si se lo rechazaron, sale solo lo nuevo', c.platosDe(c.mandados[1]), ['1 Cola personal']);
+
+    // 3. Sin saber qué pasó, no se inventa: se queda todo como estaba
+    c = celularConNube({}, () => false);
+    c.ctx.Sync.leer = async () => undefined;
+    esperando(c);
+    c.corre(`agregarPlato('b3', true)`);
+    await c.corre(`enviarConQR({ tipo: 'mesa', mesa: 4, nombre: '', pase: '', reemplaza: pedidoQueEspera(), juntar: true })`);
+    comprobar('sin internet no se pierde ni lo que esperaba ni lo nuevo', c.corre(`[pedidoQueEspera().codigo, carrito.length]`), [COD, 1]);
+    comprobar('y se le dice que revise su conexión', /Revisa tu conexión/.test(c.nodo('aviso-agotado span').textContent), true);
+
+    // 4. El mesero se lo anotó de palabra: se quita, y lo siguiente no lo repite
+    c = celularConNube({ [COD]: { estado: 'pendiente', creado: Date.now() } }, () => true);
+    c.ctx.Sync.reclamar = async () => ({ ok: true, status: 200 });
+    esperando(c);
+    await c.corre(`yaMeLoAnoto()`);
+    comprobar('"ya me lo anotó" suelta el pedido', c.corre(`pedidoQueEspera()`), null);
+    c.corre(`agregarPlato('b3', true)`);
+    c.mandados.length = 0;
+    await c.corre(`enviarConQR({ tipo: 'mesa', mesa: 4 })`);
+    comprobar('y lo siguiente sale sin la chuleta otra vez', c.platosDe(c.mandados[0]), ['1 Cola personal']);
+
+    // 5. La cuenta ya se cobró: se le pregunta la mesa, no se le dice que no
+    c = celularConNube({}, rutas => !Object.keys(rutas).some(k => /servicio\/clientes/.test(k)));
+    c.corre(`recordarMesa({ codigo: '${COD}', llave: '${LLA}', tipo: 'mesa', mesaFinal: 4, items: [], total: 4 }); agregarPlato('b3', true)`);
+    await c.corre(`enviarConQR(pedirParaMiMesa(miMesa()))`);
+    comprobar('con la cuenta cerrada se olvida la mesa y se pregunta otra vez',
+        [c.corre(`miMesa()`), c.nodo('mesa-modal').classList.contains('open'), /ya se cerró/.test(c.nodo('mesa-panel').innerHTML)], [null, true, true]);
+    comprobar('lo que eligió sigue ahí', c.corre(`carrito.length`), 1);
+    c.corre(`enviarPedido(4)`); await asienta();
+    comprobar('y al tocar la mesa, sale', c.corre(`[pedidoQueEspera().mesa, carrito.length]`), [4, 0]);
+
+    // 6. Con la mesa aceptada, pedir más es un toque: sin preguntar nada
+    c = celularConNube({}, () => true);
+    c.corre(`recordarMesa({ codigo: '${COD}', llave: '${LLA}', tipo: 'mesa', mesaFinal: 4, items: [], total: 4 }); agregarPlato('b3', true); confirmarPedido()`);
+    comprobar('con la mesa aceptada no se abre ninguna ventana', c.nodo('mesa-modal').classList.contains('open'), false);
+    comprobar('y va con su llave', Object.keys(c.mandados[0]).some(k => k === 'servicio/clientes/' + LLA + '/pedido'), true);
+
+    // 7. El celular con el reloj adelantado
+    c = celularConNube({ [COD]: { estado: 'pendiente', creado: Date.now() - 50 * 60000 } }, () => true);
+    esperando(c);
+    await c.corre(`refrescarEstado(leerLocal(LLAVE_QR, null))`);
+    comprobar('un reloj 50 minutos adelantado no da por vencido lo recién mandado', c.corre(`pedidoQueEspera() && pedidoQueEspera().estado`), 'pendiente');
+
+    // 8. Ya no está: se dice, y la barra lleva a resolverlo
+    c = celularConNube({}, () => true);
+    esperando(c, { enviado: Date.now() - 5000 });
+    await c.corre(`refrescarEstado(leerLocal(LLAVE_QR, null))`);
+    comprobar('recién mandado, no se da por perdido', c.corre(`leerLocal(LLAVE_QR, null).estado`), 'pendiente');
+    esperando(c);
+    await c.corre(`refrescarEstado(leerLocal(LLAVE_QR, null))`);
+    comprobar('al rato sí, y no se queda esperando para siempre', [c.corre(`leerLocal(LLAVE_QR, null).estado`), c.corre(`pedidoQueEspera()`)], ['perdido', null]);
+    comprobar('la barra lo dice', /ya no está/.test(c.nodo('order-status-text').textContent), true);
+    c.corre(`volverAArmar()`);
+    comprobar('y se rearma con lo que tenía', c.corre(`carrito.map(l => l.id)`), ['p2']);
+
+    // 9. Lo de otro día no estorba
+    esperando(c, { enviado: Date.now() - 20 * 3600000 });
+    c.corre(`soltarLoViejo()`);
+    comprobar('un pedido de ayer se suelta solo', c.corre(`leerLocal(LLAVE_QR, null)`), null);
+
+    // 10. Aceptado mientras mira la carta: se le dice y no se le tapa nada
+    c = celularConNube({ [COD]: { estado: 'aceptado', creado: Date.now(), mesaFinal: 4, total: 4 } }, () => true);
+    esperando(c);
+    await c.corre(`refrescarEstado(leerLocal(LLAVE_QR, null))`);
+    comprobar('aceptado: cinta verde, sin ventana, y la mesa queda en el celular',
+        [/confirmó tu pedido/.test(c.nodo('aviso-agotado span').textContent), c.nodo('qr-modal').classList.contains('open'), c.corre(`miMesa().mesa`), c.corre(`leerLocal(LLAVE_QR, null)`)],
+        [true, false, 4, null]);
+    c = celularConNube({ [COD]: { estado: 'aceptado', creado: Date.now(), mesaFinal: 4, total: 4, fuera: '1 Costilla' } }, () => true);
+    esperando(c);
+    await c.corre(`refrescarEstado(leerLocal(LLAVE_QR, null))`);
+    comprobar('si faltó un plato, eso sí se le abre', [c.nodo('qr-modal').classList.contains('open'), /No había: 1 Costilla/.test(c.nodo('qr-papel').innerHTML)], [true, true]);
+
+    // ---- Lo que se lee en cada momento ----
+    c = celularConNube({}, () => true);
+    c.corre(`pintarGuia()`);
+    comprobar('al entrar se ven los tres pasos', [c.nodo('como-pedir').hidden, /Muéstrale el código al mesero/.test(c.nodo('como-pedir').innerHTML)], [false, true]);
+    esperando(c);
+    c.corre(`agregarPlato('b3', true); ponerAlDia(); renderCarrito()`);
+    comprobar('con un pedido esperando se quitan', c.nodo('como-pedir').hidden, true);
+    comprobar('la barra dice lo que falta', c.nodo('order-status-text').textContent, 'Falta mostrarle el código al mesero');
+    comprobar('el pedido enseña lo que ya va', /Ya pedido, falta que el mesero escanee/.test(c.nodo('cart-items').innerHTML) && /1 Chuleta/.test(c.nodo('cart-items').innerHTML), true);
+    comprobar('y el total es el de todo', c.nodo('cart-modal-total').textContent, '$4.50');
+    comprobar('la pantalla del código no dice que ya se envió', c.corre(`TEXTOS_QR.pendiente.join(' ')`).includes('enviado'), false);
+    esperando(c, { pase: LLA, enviado: Date.now() - 5 * 60000 });
+    c.corre(`pintarBarra()`);
+    comprobar('si el mesero no lo acepta, la barra ofrece llamarlo', /Toca y llámalo/.test(c.nodo('order-status-text').textContent), true);
+
+    // ---- Fuera de hora ----
+    c = celularConNube({}, () => true);
+    const enUnRato = d => { const x = new Date(Date.now() + (c.corre('Store.getConfig().husoLocal') || 0) * 3600000 + d * 60000); return `${x.getUTCHours()}:${String(x.getUTCMinutes()).padStart(2, '0')}`; };
+    c.guardado.menu_config = JSON.stringify({ pedirDesde: enUnRato(60), pedirHasta: enUnRato(90) });
+    c.corre(`CFG = Store.getConfig(); agregarPlato('b3', true); renderCarrito(); pintarGuia()`);
+    comprobar('fuera de hora el botón lo dice y no se toca', [c.nodo('cart-confirmar').disabled, /Se puede pedir desde/.test(c.nodo('cart-confirmar').innerHTML)], [true, true]);
+    comprobar('y la carta lo dice al entrar', /se pide de/.test(c.nodo('como-pedir').innerHTML), true);
+    comprobar('lo que eligió no se pierde', c.corre(`carrito.length`), 1);
+
+    // ---- Lo que se ofrece ----
+    c = celularConNube({}, () => true);
+    c.corre(`agregarPlato('p2', true)`);
+    const ofrece = () => c.corre(`sugerencias().map(p => [p.id, Servicio.estacionDe(p.id) === 'barra', (p.guarnicion || []).join()])`);
+    comprobar('sin bebida, lo primero que se ofrece es algo de tomar', ofrece()[0][1], true);
+    const trae = c.corre(`Servicio.guarnicionDe('p2')`);
+    comprobar('y nunca lo que el plato ya trae', ofrece().filter(x => x[2] && trae.includes(x[2])), []);
+    c.corre(`agregarPlato('b3', true)`);
+    comprobar('con la bebida puesta, no se le ofrece otra', ofrece().some(x => x[1]), false);
+
+    // ---- Los platos para niños, escondidos ----
+    c.corre(`renderNav(Store.getMenuPublico()); renderMenu(Store.getMenuPublico())`);
+    const carta = c.nodo('menu-body').innerHTML;
+    comprobar('no salen en las categorías de arriba', /unior|niñ/i.test(c.nodo('menu-nav').innerHTML), false);
+    comprobar('en la carta van al final de todo, cerrados', [carta.lastIndexOf('<section') < carta.indexOf('id="ninos"'), /<details class="ninos" id="ninos" >/.test(carta)], [true, true]);
+    comprobar('ningún junior sale antes de ese aviso', /Junior/.test(carta.slice(0, carta.indexOf('id="ninos"'))), false);
+    comprobar('y dice que son solo para niños', /solo para niños/.test(carta), true);
+    comprobar('no se sugieren ni entran en la ruleta', [c.corre(`sugerencias().some(p => p.id[0] === 'j')`), c.corre(`Store.getPlatosPublicos().some(p => p.id[0] === 'j')`)], [false, false]);
+    c.corre(`carrito = []; agregarPlato('j1', true); renderCarrito()`);
+    comprobar('en el pedido se lee que es porción para niño', /porción para niño/.test(c.nodo('cart-items').innerHTML), true);
+    comprobar('y si solo pidió eso, se le recuerda su plato', /¿Y para ti\?/.test(c.nodo('cart-items').innerHTML), true);
+    c.corre(`agregarPlato('p2', true); renderCarrito()`);
+    comprobar('con un plato grande ya no', /¿Y para ti\?/.test(c.nodo('cart-items').innerHTML), false);
+
+    // ---- El botón del plato lleva la cuenta ----
+    c.corre(`carrito = []; agregarPlato('p2', true); agregarPlato('p2', true)`);
+    comprobar('el plato dice cuántos lleva', /2 en tu pedido/.test(c.corre(`botonPlato(Store.findPlato('p2'))`)), true);
+    c.corre(`quitarPlato('p2')`);
+    comprobar('y deja quitar uno ahí mismo', c.corre(`carrito.map(l => l.cantidad)`), [1]);
+    c.corre(`quitarPlato('p2')`);
+    comprobar('el último vuelve a "Agregar"', /Agregar/.test(c.corre(`botonPlato(Store.findPlato('p2'))`)) && c.corre(`carrito.length`) === 0, true);
+
+    // La cinta de avisos se ve con cualquier ventana abierta
+    const css = fuente('css/style.css');
+    const zDe = sel => Math.max(0, ...[...css.matchAll(new RegExp('(?:^|\\n)' + sel.replace('.', '\\.') + ' \\{([^}]*)\\}', 'g'))]
+        .map(m => Number((/z-index:\s*(\d+)/.exec(m[1]) || [])[1] || 0)));
+    comprobar('los avisos salen por encima de cualquier ventana',
+        ['.cart-overlay', '.mesa-overlay', '.plato-overlay', '.comanda-overlay'].map(s => zDe(s) > 0 && zDe(s) < zDe('.aviso-agotado')), [true, true, true, true]);
 }
 
 /* ============================================================
@@ -8197,6 +8395,7 @@ async function main() {
     await probarPedirMasSinEscanear();
     await probarRevisionConLoElegido();
     await probarCartaDelComensal();
+    await probarQueElComensalSiemprePuedePedir();
     probarLimitesEnUnSoloSitio();
     probarReglasDeCorregir();
     await probarLasCincoMesas();

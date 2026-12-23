@@ -202,17 +202,27 @@ cobra en **Efectivo**.
 
 ## 8. Un pedido desde el celular de un cliente, con su QR
 
-Abre el menú en **otro** celular (o de incógnito), agrega un pollo, toca
-*Listo, enviar mi pedido* → **Para comer aquí** → mesa 9.
+Abre el menú en **otro** celular (o de incógnito), entre las 5:50 y las 10:30
+de la noche.
 
-- [ ] Al cliente le sale un **código QR** y *"Muestra este código QR al mesero"*
+- [ ] Arriba se ven **los tres pasos** para pedir. (Fuera de esa hora dice desde
+      cuándo se puede, y el botón de enviar está gris)
+- [ ] Baja hasta el final: *"¿Vienes con niños? Ver platos para niños"*,
+      **cerrado**. Los juniors no salen en ningún otro sitio de la carta
+- [ ] Agrega un pollo: el botón pasa a decir **"1 en tu pedido"** con − y +
+
+Abre el pedido, toca *Enviar mi pedido* → mesa 9.
+
+- [ ] Al cliente le sale un **código QR** y *"Falta un paso: muéstrale este
+      código al mesero"*
 - [ ] Al mesero **no** le aparece nada solo, y al asador tampoco
 - [ ] **Mesero:** toca **Escanear el pedido de un cliente** y apunta al QR
       (la primera vez el celular pide permiso para la cámara)
 - [ ] Se abre el pedido con la **mesa 9 marcada**. Toca la **mesa 4** (como si
       se hubieran equivocado) → **Aceptar y enviar**
 - [ ] Le llega al asador, **en la mesa 4**
-- [ ] En el celular del cliente, en unos segundos: **"Tu pedido fue aceptado"**
+- [ ] En el celular del cliente, en unos segundos: **"¡Listo! El mesero confirmó
+      tu pedido"**
 - [ ] Escanea **el mismo QR otra vez** (o desde otro celular): dice **"Ese
       pedido ya se aceptó"** y no ofrece aceptarlo
 - [ ] Prueba también con la **cámara normal** del celular del mesero: el QR
@@ -223,7 +233,7 @@ Otro pedido igual, pero ahora tocas **Rechazar**:
 - [ ] No llega a la cocina, y al cliente le sale que **no se aceptó** con un
       botón para volver a armar su pedido
 
-Y uno **para llevar**: el cliente pone su nombre, el mesero lo ve con ese
+Y uno **para llevar** (el botón de debajo de las mesas): el cliente pone su nombre, el mesero lo ve con ese
 nombre, y al aceptarlo aparece entre los para llevar **con su tarrina**.
 
 ## 8b. El cliente pide a su gusto, y pide más sin escanear
@@ -235,7 +245,8 @@ y toca **Cambiar uno**.
 - [ ] Marca **Sin arroz**, **Término medio** y **Lenteja** → **Listo**: quedan
       dos renglones, uno como viene y otro con *sin arroz · término medio ·
       menestra de lenteja*
-- [ ] Debajo, en *¿Le agregas algo más?*, **ya no sale Arroz**
+- [ ] Debajo, en *¿Algo de tomar?*, salen **bebidas**, y ni arroz ni menestra:
+      el plato ya los trae
 - [ ] Agrega un **Mixto 2 Carnes**: se abre su hoja y **no deja agregarlo**
       hasta escoger dos carnes. Escoge Pollo y Chuleta
 - [ ] Marca **Este plato es para llevar** en uno: el pedido suma la **tarrina**
@@ -253,14 +264,13 @@ Envíalo para la **mesa 6** y, antes de que el mesero lo escanee, toca
       *"El cliente marcó en su celular 1 de lenteja"*
 - [ ] **Cocina:** *sin arroz* y *término medio* en su plato, y el mixto con sus
       dos carnes. **Parrilla:** el mixto con sus carnes
-- [ ] **Cliente:** *"Tu pedido fue aceptado"* y *"Desde este celular ya puedes
-      pedir más…"*. Abajo, la barra dice **Mesa 6** y cuánto hace que se
+- [ ] **Cliente:** *"¡Listo! El mesero confirmó tu pedido"*. Abajo, la barra dice **Mesa 6** y cuánto hace que se
       aceptó — no inventa lo que pasa en la cocina
 
 **El mismo cliente pide dos colas:**
 
-- [ ] Ya no le pregunta *¿aquí o para llevar?* ni la mesa: dice **Mesa 6** y
-      *"sin escanear nada"*
+- [ ] Ya no le pregunta la mesa: el botón dice **Enviar a la mesa 6**, y sale de
+      un toque, sin código
 - [ ] **Mesero:** sin tocar nada, en unos segundos le suena y le sale arriba
       **Desde las mesas · Mesa 6 pide más**. Si estaba en otra pantalla, le
       sale un cartel azul arriba
@@ -279,8 +289,23 @@ Envíalo para la **mesa 6** y, antes de que el mesero lo escanee, toca
 
 **El mesero cobra la mesa 6.** Desde el celular del cliente, pide otra cola:
 
-- [ ] Le dice que su cuenta ya se cerró y vuelve a lo de siempre: *¿aquí o
-      para llevar?* y su código QR
+- [ ] Le dice que su cuenta ya se cerró, le pregunta la mesa y le da su código QR.
+      La cola que eligió sigue ahí
+
+**Que siempre pueda pedir otra vez.** Con un celular de cliente:
+
+- [ ] Envía una chuleta y **no** la escanees. Cierra el código: abajo queda la
+      barra **amarilla**, *"Falta mostrarle el código al mesero"*
+- [ ] Agrega una cola y abre el pedido: arriba dice **"Ya pedido… 1 Chuleta"** y
+      el total es el de las dos. **Enviar todo junto** → un código nuevo con las dos
+- [ ] Ahora haz como si el mesero se la hubiera tomado **de palabra**: toca **El
+      mesero ya me lo anotó**. La barra desaparece, y lo que pida después sale
+      **sin** la chuleta
+- [ ] Envía otro pedido, no lo escanees y, desde el panel, **vacía el servicio**.
+      En unos segundos la barra del cliente se pone **roja**. Tócala → **Volver a
+      enviarlo** → sale
+- [ ] Pon el celular en **modo avión** y toca Enviar: el aviso rojo sale **encima**
+      de la ventana, y el pedido no se pierde
 
 ## 9. Sin wifi (el más importante)
 

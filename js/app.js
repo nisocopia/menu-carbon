@@ -129,6 +129,43 @@ function traeOtraCosa(p) {
     return p.guarnicion.length ? `Con ${enFrase(Servicio.acompanantesDe(p.id))}.` : 'Sin acompañantes.';
 }
 
+/** Cuántos lleva de ese plato, sumando los que pidió de otra forma. */
+const cuantosLleva = id => carrito.filter(l => l.id === id).reduce((n, l) => n + l.cantidad, 0);
+
+/**
+ * El botón de un plato. En cuanto lleva uno, dice cuántos y deja quitarlo
+ * ahí mismo: antes seguía diciendo "Agregar", y quien no veía la barra de
+ * abajo lo tocaba tres veces creyendo que no había funcionado.
+ */
+function botonPlato(p, chico) {
+    if (!sePuedePedir(p)) return chico ? `<span class="lista-agotado">Agotado</span>`
+                                       : `<button class="btn-agregar agotado" disabled>Agotado hoy</button>`;
+    if (!tienePrecio(p))  return chico ? '' : `<button class="btn-agregar agotado" disabled>Pregunta al mesero</button>`;
+
+    const n = cuantosLleva(p.id);
+    const nombre = escapar(p.nombre);
+    if (!n) return chico
+        ? `<button class="btn-mini" data-add="${p.id}" aria-label="Agregar ${nombre}"><i class="fas fa-plus"></i></button>`
+        : `<button class="btn-agregar" data-add="${p.id}"><i class="fas fa-plus"></i> Agregar</button>`;
+    return `
+        <div class="lleva ${chico ? 'chico' : ''}">
+            <button data-menos="${p.id}" aria-label="Quitar uno de ${nombre}">−</button>
+            <span aria-live="polite">${n}${chico ? '' : ' en tu pedido'}</span>
+            <button data-add="${p.id}" aria-label="Agregar otro de ${nombre}">+</button>
+        </div>`;
+}
+
+/** Pone al día los botones de la carta sin volver a dibujarla. */
+function pintarBotones() {
+    document.querySelectorAll('[data-boton]').forEach(caja => {
+        const p = Store.findPlato(caja.dataset.boton);
+        const html = p ? botonPlato(p, caja.dataset.chico === '1') : '';
+        if (caja._puesto === html) return;
+        caja._puesto = html;
+        caja.innerHTML = html;
+    });
+}
+
 function tarjetaPlato(p, icono) {
     const fotos = [p.img, ...(p.masFotos || [])].filter(Boolean);
     const foto = fotos.length > 1 ? carruselFotos(p, fotos, icono)
@@ -137,12 +174,6 @@ function tarjetaPlato(p, icono) {
 
     const sello = p.destacado && sePuedePedir(p)
         ? `<span class="badge-destacado"><i class="fas fa-star"></i> El más pedido</span>` : '';
-
-    const boton = !sePuedePedir(p)
-        ? `<button class="btn-agregar agotado" disabled>Agotado hoy</button>`
-        : tienePrecio(p)
-            ? `<button class="btn-agregar" data-add="${p.id}"><i class="fas fa-plus"></i> Agregar</button>`
-            : `<button class="btn-agregar agotado" disabled>Pregunta al mesero</button>`;
 
     const precio = tienePrecio(p)
         ? `<div class="product-price">${money(p.precio)}</div>`
@@ -159,18 +190,12 @@ function tarjetaPlato(p, icono) {
                 ${precio}
             </div>
             ${incluye ? `<p class="product-description">${escapar(incluye)}</p>` : ''}
-            ${boton}
+            <div data-boton="${p.id}">${botonPlato(p)}</div>
         </div>
     </div>`;
 }
 
 function filaLista(p) {
-    const boton = !sePuedePedir(p)
-        ? `<span class="lista-agotado">Agotado</span>`
-        : tienePrecio(p)
-            ? `<button class="btn-mini" data-add="${p.id}" aria-label="Agregar ${escapar(p.nombre)}"><i class="fas fa-plus"></i></button>`
-            : '';
-
     const precio = tienePrecio(p)
         ? `<span class="portion-price">${money(p.precio)}</span>`
         : `<span class="portion-price sin-precio">Consultar</span>`;
@@ -180,12 +205,30 @@ function filaLista(p) {
         <span class="portion-name">${escapar(p.nombre)} ${quedanPocos(p)}</span>
         <span class="portion-right">
             ${precio}
-            ${boton}
+            <span data-boton="${p.id}" data-chico="1">${botonPlato(p, true)}</span>
         </span>
     </div>`;
 }
 
+/**
+ * Los platos para niños: al final de todo y cerrados. No salen arriba en
+ * las categorías, ni entre los demás platos, ni en las sugerencias. Quien
+ * viene con un niño los encuentra; quien no, pide el suyo.
+ */
+function platosDeNinos() {
+    const cats = Store.getMenuInfantil().filter(c => c.platos.length);
+    if (!cats.length) return '';
+    const caja = document.getElementById('ninos');
+    return `
+        <details class="ninos" id="ninos" ${caja && caja.open ? 'open' : ''}>
+            <summary>¿Vienes con niños? <u>Ver platos para niños</u></summary>
+            <p class="section-description">Son platos <b>solo para niños</b>: porciones pequeñas.</p>
+            ${cats.map(c => `<div class="portion-list">${c.platos.map(filaLista).join('')}</div>`).join('')}
+        </details>`;
+}
+
 function renderMenu(menu) {
+    const ninos = platosDeNinos();          // antes de borrar la carta: recuerda si estaba abierto
     document.getElementById('menu-body').innerHTML = menu
         .filter(c => c.platos.length)
         .map(cat => `
@@ -195,7 +238,30 @@ function renderMenu(menu) {
             ${cat.estilo === 'lista'
                 ? `<div class="portion-list">${cat.platos.map(filaLista).join('')}</div>`
                 : `<div class="products-grid">${cat.platos.map(p => tarjetaPlato(p, cat.icono)).join('')}</div>`}
-        </section>`).join('');
+        </section>`).join('') + ninos;
+}
+
+/**
+ * Cómo se pide, en tres pasos y a la vista. Solo mientras no ha pedido:
+ * después estorba. Y si todavía no es hora, lo dice al entrar, no cuando
+ * ya eligió todo.
+ */
+function pintarGuia() {
+    const caja = document.getElementById('como-pedir');
+    if (!caja) return;
+    caja.hidden = !Nube.activo || !!DOMICILIO || !!miMesa() || !!pedidoQueEspera();
+    if (caja.hidden) return;
+
+    const hora = servicioListo() ? Servicio.horaDePedir() : { ok: true };
+    caja.innerHTML = hora.ok ? `
+        <ol class="guia-pasos">
+            <li><b>1</b> Elige tus platos</li>
+            <li><b>2</b> Toca <em>Enviar</em></li>
+            <li><b>3</b> Muéstrale el código al mesero</li>
+        </ol>
+        <p>¿Prefieres pedirle directo al mesero? También puedes.</p>`
+        : `<p><i class="fas fa-clock"></i> Mira la carta con calma. Desde el celular se pide de
+            <b>${horaEnLetras(hora.desde)}</b> a <b>${horaEnLetras(hora.hasta)}</b>.</p>`;
 }
 
 function renderInfoLocal() {
@@ -387,6 +453,13 @@ function cambiarCantidad(uid, delta) {
     renderCarrito();
 }
 
+/** El − de la carta: quita uno como viene; si todos los pidió distintos, el último. */
+function quitarPlato(id) {
+    const suyos = carrito.filter(l => l.id === id);
+    const cual = suyos.find(sinElegir) || suyos[suyos.length - 1];
+    if (cual) cambiarCantidad(cual.uid, -1);
+}
+
 /** Pequeña animación de confirmación al agregar. */
 function volarAlCarrito(id) {
     const card = document.querySelector(`[data-plato="${id}"]`);
@@ -402,6 +475,7 @@ function volarAlCarrito(id) {
 }
 
 function actualizarBarra() {
+    pintarBotones();
     const barra = document.getElementById('cart-bar');
     const n = unidadesCarrito();
 
@@ -418,19 +492,38 @@ function actualizarBarra() {
 
 /* ---------- Modal del pedido ---------- */
 
+/**
+ * Lo que se le ofrece antes de enviar: es lo que sube el ticket, y por eso
+ * tiene que tener sentido. Primero algo de tomar, si no ha pedido nada —las
+ * bebidas nunca salían: las porciones llenaban los cuatro sitios—. Después,
+ * los acompañantes que su plato NO trae: ofrecerle arroz a una chuleta que
+ * ya viene con arroz es no saber lo que se vende. Lo que acaba de quitar
+ * tampoco.
+ */
 function sugerencias() {
-    // Acompañantes que el cliente todavía no pidió (esto es lo que sube el ticket)
-    const yaPedido = new Set(carrito.map(i => i.id));
-    /* Lo que acaba de quitar no se le ofrece: a quien pidió la carne sin
-       arroz, sugerirle "Arroz +$1.50" justo debajo es no haberle hecho
-       caso. */
-    const quitado = new Set(carrito.flatMap(i => i.sin || []));
-    return Store.getMenuPublico()
-        .filter(c => c.sugerible)
-        .flatMap(c => c.platos)
-        .filter(p => sePuedePedir(p) && tienePrecio(p) && !yaPedido.has(p.id))
+    const espera = pedidoQueEspera();
+    const lineas = carrito.concat(espera ? (espera.items || []).map(renglon) : []);
+    const deBarra = id => servicioListo() && Servicio.estacionDe(id) === 'barra';
+    const yaPedido = new Set(lineas.map(l => l.id));
+    const quitado = new Set(lineas.flatMap(l => l.sin || []));
+    const trae = new Set(lineas.flatMap(l => (servicioListo() && Servicio.guarnicionDe(l.id)) || []));
+
+    const hay = Store.getMenuPublico().filter(c => c.sugerible).flatMap(c => c.platos)
+        .filter(p => sePuedePedir(p) && tienePrecio(p) && !yaPedido.has(p.id));
+    const beber = lineas.some(l => deBarra(l.id)) ? [] : hay.filter(p => deBarra(p.id)).slice(0, 3);
+    const comer = hay.filter(p => !deBarra(p.id))
         .filter(p => !(p.guarnicion || []).some(g => quitado.has(g)))
-        .slice(0, 4);
+        .filter(p => !(p.guarnicion || []).length || !p.guarnicion.every(g => trae.has(g)));
+    return beber.concat(comer).slice(0, 4);
+}
+
+/** ¿Solo hay platos de niño? Quien los pidió seguramente también va a comer. */
+function soloDeNinos() {
+    const espera = pedidoQueEspera(), m = miMesa();
+    if (!servicioListo() || m) return false;
+    const cats = carrito.concat(espera ? (espera.items || []).map(renglon) : [])
+        .map(l => Servicio.categoriaDe(l.id)).filter(c => c && c.cubierto);
+    return cats.length > 0 && cats.every(c => c.infantil);
 }
 
 /** ¿A este mixto le faltan las carnes? Un carrito guardado de antes puede traerlo así. */
@@ -446,13 +539,76 @@ function detalleRenglon(l, llevarTodo) {
     return Servicio.detalleDe(comoItem(l, false)).filter(d => !(llevarTodo && d === 'para llevar'));
 }
 
+/**
+ * Lo que ya mandó y todavía no le aceptan, dentro del mismo pedido. Va
+ * aquí, delante de lo nuevo, porque las dos cosas salen juntas: el que
+ * suma una cola tiene que ver que la chuleta va otra vez en el código, y
+ * si el mesero ya se la anotó de palabra, poder quitarla antes de que la
+ * cocina la haga dos veces.
+ */
+function bloqueEsperando() {
+    const a = DOMICILIO ? null : pedidoQueEspera();
+    if (!a) return '';
+    return `
+        <div class="cart-espera">
+            <p><span class="qr-punto"></span> ${a.pase ? 'Ya le llegó al mesero, falta que lo acepte:'
+                                                      : 'Ya pedido, falta que el mesero escanee tu código:'}</p>
+            <strong>${(a.items || []).map(i => `${i.cantidad} ${escapar(i.nombre)}`).join(', ')}</strong>
+            <div class="cart-espera-btns">
+                <button data-ver-codigo>${a.pase ? 'Ver' : 'Ver mi código'}</button>
+                <button data-ya-lo-tomo>El mesero ya me lo anotó</button>
+            </div>
+        </div>
+        ${carrito.length ? '<h3 class="cart-nuevo">Lo que agregas ahora</h3>' : ''}`;
+}
+
+/**
+ * Qué pasa al tocar el botón, escrito en el botón. Depende de lo que ya
+ * haya hecho este celular, y así no hace falta una ventana más que lo
+ * explique: se lee, se toca una vez y sale.
+ */
+function comoSale() {
+    const hora = servicioListo() ? Servicio.horaDePedir() : { ok: true };
+    if (!hora.ok) return { cerrado: true, icono: 'fa-clock', boton: `Se puede pedir desde las ${horaEnLetras(hora.desde)}`,
+                           nota: `Desde el celular se pide de ${horaEnLetras(hora.desde)} a ${horaEnLetras(hora.hasta)}. Lo que elegiste se queda guardado aquí.` };
+    if (DOMICILIO) return { icono: 'fa-location-dot', boton: 'Continuar con la dirección', nota: '' };
+    if (!Nube.activo) return { icono: 'fa-paper-plane', boton: 'Enviar mi pedido', nota: '' };
+
+    const a = pedidoQueEspera();
+    if (a) return { icono: 'fa-paper-plane', boton: 'Enviar todo junto',
+                    nota: a.pase ? 'Se suma a lo que ya le llegó al mesero.' : 'Te damos un código nuevo con todo.' };
+    const m = miMesa();
+    if (m) return { icono: 'fa-paper-plane', boton: m.tipo === 'llevar' ? 'Enviar mi pedido' : 'Enviar a ' + Store.laMesa(m.mesa),
+                    nota: 'Le llega directo al mesero, sin mostrar ningún código.',
+                    otra: m.tipo === 'llevar' ? 'No es para ese pedido' : `No estoy en ${Store.laMesa(m.mesa)}` };
+    return { icono: 'fa-paper-plane', boton: 'Enviar mi pedido', nota: 'Después le muestras un código al mesero.' };
+}
+
+function pintarPieCarrito() {
+    const c = comoSale();
+    const boton = document.getElementById('cart-confirmar');
+    boton.disabled = !!c.cerrado || enviandoQR || !carrito.length;
+    boton.innerHTML = enviandoQR ? '<i class="fas fa-clock"></i> Enviando…' : `<i class="fas ${c.icono}"></i> ${escapar(c.boton)}`;
+    document.getElementById('cart-nota-envio').innerHTML = !carrito.length ? '' : escapar(c.nota) +
+        (c.otra ? ` <button data-olvidar-y-pedir>${escapar(c.otra)}</button>` : '');
+
+    // Con uno esperando salen los dos: el total es el de los dos
+    const a = DOMICILIO ? null : pedidoQueEspera();
+    const total = a ? totalDePlatos(juntarPlatos((a.items || []).concat(platosParaMandar(carrito, a.tipo === 'llevar'))))
+                    : totalCarrito(llevaTodo());
+    document.getElementById('cart-total-que').textContent = a && carrito.length ? 'Total de todo' : 'Total';
+    document.getElementById('cart-modal-total').textContent = money(total);
+}
+
 function renderCarrito() {
     const cuerpo = document.getElementById('cart-items');
     const todoLlevar = llevaTodo();
+    const m = miMesa();
+    document.getElementById('cart-donde').textContent = m && !DOMICILIO ? ' · ' + dondeDeMiMesa(m) : '';
+    pintarPieCarrito();
 
     if (!carrito.length) {
-        cuerpo.innerHTML = `<p class="cart-vacio">Todavía no has agregado nada.</p>`;
-        document.getElementById('cart-modal-total').textContent = money(0);
+        cuerpo.innerHTML = bloqueEsperando() || `<p class="cart-vacio">Todavía no has agregado nada.</p>`;
         document.getElementById('cart-sugerencias').innerHTML = '';
         return;
     }
@@ -460,8 +616,9 @@ function renderCarrito() {
     const tarrinas = tarrinasDe(carrito, todoLlevar);
     const t = platoTarrina();
 
-    cuerpo.innerHTML = carrito.map(i => {
-        const det = detalleRenglon(i, todoLlevar);
+    cuerpo.innerHTML = bloqueEsperando() + carrito.map(i => {
+        const cat = servicioListo() ? Servicio.categoriaDe(i.id) : null;
+        const det = (cat && cat.infantil ? ['porción para niño'] : []).concat(detalleRenglon(i, todoLlevar));
         const cambia = servicioListo() && Servicio.tieneOpciones(i.id);
         return `
         <div class="cart-item" data-renglon="${i.uid}">
@@ -489,14 +646,15 @@ function renderCarrito() {
                 <span class="cart-item-detalle">Lo que te llevas va en tarrina, a ${money(t.precio)} cada una</span>
             </div>
             <span class="cart-item-precio">${money(tarrinas * t.precio)}</span>
-        </div>` : '');
-
-    document.getElementById('cart-modal-total').textContent = money(totalCarrito(todoLlevar));
+        </div>` : '') + (soloDeNinos() ? `
+        <p class="cart-ninos"><i class="fas fa-child"></i> Los platos para niños son porciones pequeñas.
+            ¿Y para ti? <button data-seguir-viendo>Ver los platos</button></p>` : '');
 
     const sug = sugerencias();
+    const beber = sug.length && servicioListo() && Servicio.estacionDe(sug[0].id) === 'barra';
     document.getElementById('cart-sugerencias').innerHTML = sug.length ? `
         <div class="sugerencia-box">
-            <p class="sugerencia-titulo"><i class="fas fa-lightbulb"></i> ¿Le agregas algo más?</p>
+            <p class="sugerencia-titulo"><i class="fas ${beber ? 'fa-wine-glass' : 'fa-lightbulb'}"></i> ${beber ? '¿Algo de tomar?' : '¿Le agregas algo más?'}</p>
             <div class="sugerencia-chips">
                 ${sug.map(p => `
                     <button class="chip-sugerencia" data-sugerir="${p.id}">
@@ -507,6 +665,7 @@ function renderCarrito() {
 }
 
 function abrirCarrito() {
+    quitarAviso();
     renderCarrito();
     document.getElementById('cart-modal').classList.add('open');
     document.body.style.overflow = 'hidden';
@@ -772,9 +931,12 @@ let sugerenciaAceptada = false;
  * Antes de mandar nada hay que saber la mesa. El QR pega en la mesa
  * pero manda al menú sin decir cuál es, así que se pregunta con un
  * toque. Sin esto la comida puede terminar en la mesa equivocada.
+ *
+ * SOLO SE PREGUNTA LA PRIMERA VEZ. Con un pedido esperando, o con la mesa
+ * ya aceptada, el botón ya dice a dónde va: sale de un toque.
  */
 function confirmarPedido() {
-    if (!carrito.length) return;
+    if (!carrito.length || enviandoQR) return;
 
     /* EL HORARIO SE MIRA ANTES DE PREGUNTAR LA MESA. Hacerle elegir
        mesa para después decirle que está cerrado es hacerle perder el
@@ -812,91 +974,37 @@ function confirmarPedido() {
     }
 
     /* Sin nube no hay código que escanear: el comensal le enseña la
-       pantalla al mesero, como antes de todo esto.
-
-       Con nube, depende de lo que ya haya pasado en este celular:
-         · si tiene un pedido esperando al mesero, lo nuevo se le suma;
-         · si su mesa ya está aceptada, se pide sin código;
-         · si no, lo de siempre: ¿aquí o para llevar? */
-    const paso = !Nube.activo ? 'mesa'
-               : pedidoQueEspera() ? 'sumar'
-               : miMesa() ? 'mas'
-               : 'como';
-    pintarPaso(paso);
-    document.getElementById('mesa-modal').classList.add('open');
+       pantalla al mesero, como antes de todo esto. */
+    if (Nube.activo && pedidoQueEspera()) { sumarAlQueEspera(); return; }
+    const m = Nube.activo ? miMesa() : null;
+    if (m) { enviarConQR(pedirParaMiMesa(m)); return; }
+    preguntarMesa();
 }
 
 /** "Mesa 5" o "Ana · para llevar": dónde quedó este celular. */
 const dondeDeMiMesa = m => m.tipo === 'llevar' ? `${m.nombre || 'Tu pedido'} · para llevar` : Store.nombreMesa(m.mesa);
 
+/* La mesa que tocó la última vez, para enseñársela marcada: el que cambia
+   su pedido y lo vuelve a mandar sigue sentado en el mismo sitio. */
+const LLAVE_TOCADA = 'menu_mesa_tocada';
+const mesaTocada = () => { const t = leerLocal(LLAVE_TOCADA, null); return t && Date.now() - t.cuando < 3 * 3600 * 1000 ? t.mesa : 0; };
+
+let avisoDelPaso = '';
+
+/** Abre la pregunta de la mesa. `aviso` es por qué se le vuelve a preguntar. */
+function preguntarMesa(aviso) {
+    avisoDelPaso = aviso || '';
+    pintarPaso('mesa');
+    document.getElementById('mesa-modal').classList.add('open');
+}
+
 /**
- * El panel de "¿cómo lo quieres?" en sus pasos. Es un solo panel que
- * cambia de contenido: tres ventanas una encima de otra confunden a
- * quien no está acostumbrado a pedir por el celular.
+ * ¿En qué mesa estás? Una sola pregunta: casi todos comen aquí, y a esos
+ * les basta un toque. El que se lo lleva tiene su botón debajo, y es el
+ * único que ve un segundo paso.
  */
 function pintarPaso(paso) {
     const panel = document.getElementById('mesa-panel');
-    const volver = Nube.activo && paso !== 'como' && paso !== 'sumar' && paso !== 'mas'
-        ? `<button class="mesa-cancelar" data-paso="como">Volver</button>`
-        : `<button class="mesa-cancelar" data-cerrar-mesa>Volver</button>`;
-
-    if (paso === 'como') {
-        /* La tarrina se dice antes de escoger, no después: escoger "para
-           llevar" sube el total, y eso tiene que saberse al tocarlo. */
-        const t = platoTarrina();
-        const tarrinas = t ? tarrinasDe(carrito, true) : 0;
-        panel.innerHTML = `
-            <h2><i class="fas fa-receipt"></i> ¿Cómo lo quieres?</h2>
-            <p>Te damos un código para que se lo muestres al mesero.</p>
-            <div class="como-opciones">
-                <button class="como-btn" data-paso="mesa">
-                    <i class="fas fa-utensils"></i> Para comer aquí
-                </button>
-                <button class="como-btn" data-paso="llevar">
-                    <i class="fas fa-bag-shopping"></i> Para llevar
-                    ${tarrinas ? `<small class="como-extra">+${money(tarrinas * t.precio)} de tarrina${tarrinas > 1 ? 's' : ''}</small>` : ''}
-                </button>
-            </div>
-            ${volver}`;
-        return;
-    }
-
-    /* Su mesa ya está aceptada: lo que pida le llega al mesero sin
-       código. Si ya no está en esa mesa —se cambió, o el celular es de
-       otro—, lo dice y pide como siempre. */
-    if (paso === 'mas') {
-        const m = miMesa();
-        if (!m) { pintarPaso('como'); return; }
-        panel.innerHTML = `
-            <h2><i class="fas fa-paper-plane"></i> ${escapar(dondeDeMiMesa(m))}</h2>
-            <p>Tu mesa ya está confirmada: el mesero recibe esto en su pantalla, sin escanear nada. Lo acepta y pasa a la cocina.</p>
-            <button class="btn-confirmar como-enviar" data-enviar-mas>
-                <i class="fas fa-paper-plane"></i> Enviar · ${money(totalCarrito(m.tipo === 'llevar'))}
-            </button>
-            <button class="mesa-cancelar" data-olvidar-y-pedir>No estoy en ${escapar(m.tipo === 'llevar' ? 'ese pedido' : Store.laMesa(m.mesa))}</button>
-            <button class="mesa-cancelar" data-cerrar-mesa>Volver</button>`;
-        return;
-    }
-
-    /* Ya tiene uno esperando al mesero. Mandar otro aparte llenaría la
-       pantalla del mesero de pedidos sueltos de la misma mesa —y antes
-       el segundo borraba el primero de este celular—. Se suman: sale un
-       código nuevo con todo, y el anterior se retira en el mismo paso. */
-    if (paso === 'sumar') {
-        const a = pedidoQueEspera();
-        if (!a) { pintarPaso(miMesa() ? 'mas' : 'como'); return; }
-        panel.innerHTML = `
-            <h2><i class="fas fa-receipt"></i> Tienes un pedido esperando</h2>
-            <p>${a.pase ? 'El mesero todavía no acepta tu pedido anterior.'
-                        : 'El mesero todavía no escanea tu pedido anterior.'}
-               Lo que agregaste se suma a ese pedido${a.pase ? '' : ' y te damos un código nuevo con todo junto'}.</p>
-            <button class="btn-confirmar como-enviar" data-sumar>
-                <i class="fas fa-plus"></i> Sumar a mi pedido
-            </button>
-            <button class="mesa-cancelar" data-ver-codigo>${a.pase ? 'Ver mi pedido' : 'Ver mi código'}</button>
-            <button class="mesa-cancelar" data-cerrar-mesa>Volver</button>`;
-        return;
-    }
 
     if (paso === 'llevar') {
         panel.innerHTML = `
@@ -907,22 +1015,33 @@ function pintarPaso(paso) {
             <button class="btn-confirmar como-enviar" data-enviar-llevar>
                 <i class="fas fa-paper-plane"></i> Enviar pedido
             </button>
-            ${volver}`;
+            <button class="mesa-cancelar" data-paso="mesa">Volver</button>`;
         const campo = document.getElementById('llevar-nombre');
         try { campo.value = localStorage.getItem('menu_mi_nombre') || ''; } catch (e) {}
         campo.focus();
         return;
     }
 
+    /* La tarrina se dice antes de escoger, no después: escoger "para
+       llevar" sube el total, y eso tiene que saberse al tocarlo. */
+    const t = platoTarrina();
+    const tarrinas = t ? tarrinasDe(carrito, true) : 0;
+    const marcada = mesaTocada();
     panel.innerHTML = `
         <h2><i class="fas fa-location-dot"></i> ¿En qué mesa estás?</h2>
-        <p>${Nube.activo ? 'El mesero la confirma al escanear tu código.'
+        ${avisoDelPaso ? `<p class="paso-aviso">${escapar(avisoDelPaso)}</p>` : ''}
+        <p>${Nube.activo ? 'Toca el número y te damos un código para mostrarle al mesero.'
                          : 'Para que tu pedido llegue a tu mesa y no a otra.'}</p>
         <div class="mesa-botones" id="mesa-botones">
             ${Store.getMesas().filter(m => m.activa).map(m =>
-                `<button class="mesa-btn ${m.conNombre ? 'nombre' : ''}" data-mesa="${m.n}">${escapar(m.nombre)}</button>`).join('')}
+                `<button class="mesa-btn ${m.conNombre ? 'nombre' : ''} ${m.n === marcada ? 'on' : ''}" data-mesa="${m.n}">${escapar(m.nombre)}</button>`).join('')}
         </div>
-        ${volver}`;
+        ${Nube.activo ? `
+            <button class="como-btn como-llevar" data-paso="llevar">
+                <i class="fas fa-bag-shopping"></i> Es para llevar
+                ${tarrinas ? `<small class="como-extra">+${money(tarrinas * t.precio)} de tarrina${tarrinas > 1 ? 's' : ''}</small>` : ''}
+            </button>` : ''}
+        <button class="mesa-cancelar" data-cerrar-mesa>Volver</button>`;
 }
 
 function cerrarMesaModal() {
@@ -1023,6 +1142,8 @@ async function enviarConQR(datos) {
 
     const panel = document.getElementById('mesa-panel');
     panel.classList.add('enviando');
+    pintarPieCarrito();
+    if (datos.tipo === 'mesa' && datos.mesa) guardarLocal(LLAVE_TOCADA, { mesa: datos.mesa, cuando: Date.now() });
 
     const llevarTodo = datos.tipo === 'llevar';
     const nuevos = platosParaMandar(carrito, llevarTodo);
@@ -1055,10 +1176,28 @@ async function enviarConQR(datos) {
     } finally {
         enviandoQR = false;
         panel.classList.remove('enviando');
+        pintarPieCarrito();
     }
 
     if (!r.ok) {
         // El carrito se queda como estaba, pase lo que pase
+        if ((r.motivo === 'ya-no-esta' || r.motivo === 'ya-rechazado') && reemplaza) {
+            /* El que esperaba ya no espera: se vació el servicio, o el
+               mesero lo rechazó. Insistir con él dejaba este celular sin
+               poder pedir nunca más. Se suelta y lo de ahora sale solo; lo
+               que se perdió con el vaciado vuelve al pedido, que el cliente
+               no lo ha quitado. */
+            guardarLocal(LLAVE_QR, null);
+            if (r.motivo === 'ya-no-esta' && datos.juntar) {
+                carrito = carrito.concat(deVueltaAlCarrito(reemplaza));
+                guardarCarrito();
+                actualizarBarra();
+            }
+            ponerAlDia();
+            if (r.motivo === 'ya-rechazado') avisar('El mesero no aceptó tu pedido anterior. Este va aparte.', 7);
+            if (!carrito.length) { cerrarMesaModal(); return; }
+            return enviarConQR({ tipo: datos.tipo, mesa: datos.mesa, nombre: datos.nombre, pase: datos.pase });
+        }
         if (r.motivo === 'ya-aceptado' && reemplaza) {
             /* El mesero se adelantó: lo que esperaba ya está aceptado tal
                como estaba. Se apunta, y lo nuevo sale aparte, como pedido
@@ -1074,13 +1213,15 @@ async function enviarConQR(datos) {
             return;
         }
         if (r.motivo === 'pase-vencido') {
+            /* Ya pagó, o es otro día. No es un error: se le pregunta la mesa,
+               como la primera vez, y lo que eligió sigue ahí. */
             olvidarMesa();
-            avisar('Tu cuenta anterior ya se cerró, o pasó mucho rato. Elige cómo lo quieres y muéstrale el código al mesero.', 10);
-            pintarPaso('como');
+            renderCarrito();
+            preguntarMesa('Tu cuenta anterior ya se cerró. Dinos dónde estás ahora y pide de nuevo.');
             return;
         }
         if (r.motivo === 'espera') {
-            avisar('Ya tienes un pedido esperando al mesero. Cuando lo acepte, puedes pedir más.', 9);
+            avisar('Ya le mandaste un pedido al mesero y falta que lo acepte. En cuanto lo haga, envía este. Si tarda, llámalo desde «Mi mesa».', 9);
             return;
         }
         if (r.motivo === 'rechazado-nube') {
@@ -1132,10 +1273,10 @@ function pedidoQueEspera() {
     return a && a.clase === 'qr' && a.estado === 'pendiente' ? a : null;
 }
 
-/** "Sumar a mi pedido": un código nuevo con lo que esperaba y lo nuevo, y el viejo se retira. */
+/** "Enviar todo junto": un código nuevo con lo que esperaba y lo nuevo, y el viejo se retira. */
 function sumarAlQueEspera() {
     const a = pedidoQueEspera();
-    if (!a) { pintarPaso(miMesa() ? 'mas' : 'como'); return; }
+    if (!a) { confirmarPedido(); return; }
     enviarConQR({ tipo: a.tipo, mesa: a.mesa, nombre: a.nombre, pase: a.pase || '', reemplaza: a, juntar: true });
 }
 
@@ -1147,19 +1288,20 @@ function sumarAlQueEspera() {
 async function cambiarMiPedido() {
     const a = pedidoQueEspera();
     if (!a) return;
-    if (!confirm('Se retira tu pedido para que lo cambies. Cuando termines, lo vuelves a enviar.')) return;
 
     let r;
     try { r = await Servicio.cancelarPedidoQR(a.codigo); } catch (e) { r = { ok: false, motivo: 'sin-red' }; }
     if (!r.ok) {
         if (r.motivo === 'aceptado') {
             await refrescarEstado(a);
-            avisar('El mesero ya lo aceptó. Si quieres algo más, pídelo aparte: le llega sin escanear.', 9, 'bien');
+            avisar('El mesero ya lo aceptó. Si quieres algo más, agrégalo y envíalo: le llega sin código.', 9, 'bien');
             return;
         }
-        avisar(r.motivo === 'sin-red' ? 'No se pudo retirar. Revisa tu conexión e inténtalo otra vez.'
-                                      : 'Ese pedido ya no se puede cambiar.', 8);
-        return;
+        if (r.motivo === 'sin-red' || r.motivo === 'sin-nube') {
+            avisar('No se pudo cambiar. Revisa tu conexión e inténtalo otra vez.', 8);
+            return;
+        }
+        // Venció, lo rechazaron o ya no existe: nadie lo tiene, así que se rearma igual
     }
 
     carrito = carrito.concat(deVueltaAlCarrito(a));
@@ -1170,7 +1312,33 @@ async function cambiarMiPedido() {
     cerrarQR();
     actualizarBarra();
     abrirCarrito();
-    avisar('Cámbialo y vuelve a enviarlo. El anterior ya no le aparece al mesero.', 7, 'bien');
+    avisar('Cámbialo y vuelve a enviarlo: el código anterior ya no sirve.', 7, 'bien');
+}
+
+/**
+ * El mesero se lo anotó de palabra, sin escanear: pasa en cada mesa donde
+ * se cansan de esperar. Este celular no tiene cómo enterarse, y lo que
+ * pidiera después salía con lo de antes otra vez: dos chuletas en la
+ * cocina. Se retira, y desde ahí pide limpio.
+ */
+async function yaMeLoAnoto() {
+    const a = pedidoQueEspera();
+    if (!a) return;
+    if (!confirm('¿El mesero ya anotó este pedido? Lo quitamos de tu celular para que no salga dos veces.')) return;
+
+    let r;
+    try { r = await Servicio.cancelarPedidoQR(a.codigo); } catch (e) { r = { ok: false, motivo: 'sin-red' }; }
+    if (!r.ok && r.motivo === 'aceptado') { await refrescarEstado(a); return; }
+    /* Sin red, el que ya le llegó al mesero hay que retirarlo de verdad o
+       lo aceptará. El del código no lo ha visto nadie: sin enseñarlo, vence. */
+    if (!r.ok && r.motivo === 'sin-red' && a.pase) {
+        avisar('No se pudo quitar. Revisa tu conexión e inténtalo otra vez.', 8);
+        return;
+    }
+    guardarLocal(LLAVE_QR, null);
+    cerrarQR();
+    if (document.getElementById('cart-modal').classList.contains('open')) renderCarrito();
+    avisar('Listo. Si quieres algo más, agrégalo y envíalo cuando quieras.', 7, 'bien');
 }
 
 /* ---------- La mesa de este celular ----------
@@ -1201,6 +1369,25 @@ function olvidarMesa() {
     clearTimeout(miraMesa);
     Store.cerrarPedidoActivo();
     if (typeof ocultarTracker === 'function') ocultarTracker();
+}
+
+/**
+ * Al volver a abrir la carta: si la nube ya no tiene el pedido con el que
+ * se ganó la mesa, el servicio se cerró y esa mesa ya no es suya. Se
+ * olvida ahí, y no cuando intente pedir y le digan que no.
+ */
+async function revisarMiMesa() {
+    const m = miMesa();
+    const primero = m && (m.pedidos || [])[0];
+    if (!primero) return;
+    let info;
+    try { info = await Servicio.leerPedidoQR(primero.codigo); } catch (e) { info = undefined; }
+    if (!info || info.estado !== 'no-existe') return;
+    const ahora = miMesa();
+    if (!ahora || ahora.llave !== m.llave) return;
+    olvidarMesa();
+    cerrarMiMesa();
+    ponerAlDia();
 }
 
 /** Cuánto suele tardar lo que se pidió: lo que diga el plato más lento. Las bebidas no cuentan. */
@@ -1243,29 +1430,38 @@ function recordarMesa(a) {
 
 /* ---------- La pantalla del código y del estado ---------- */
 
+/* Qué falta y qué hacer, no "enviado": el pedido del código no lo ha
+   visto nadie hasta que el mesero lo escanea, y el que leía "tu pedido
+   fue enviado" guardaba el celular y se quedaba esperando. */
 const TEXTOS_QR = {
-    pendiente: ['Tu pedido fue enviado', 'Muestra este código QR al mesero para confirmar tu pedido.'],
-    aceptado:  ['Tu pedido fue aceptado', 'El mesero ya lo pasó a la cocina.'],
+    pendiente: ['Falta un paso: muéstrale este código al mesero', 'Hasta que lo escanee, tu pedido no le llega a la cocina.'],
+    aceptado:  ['¡Listo! El mesero confirmó tu pedido', 'Ya va a la cocina.'],
     rechazado: ['El mesero no aceptó este pedido', 'Pregúntale qué pasó. Puedes volver a armarlo.'],
-    vencido:   ['Este código venció', 'Nadie lo escaneó a tiempo. Vuelve a enviar tu pedido.'],
+    vencido:   ['Este código ya venció', 'Nadie lo escaneó a tiempo. Si el mesero ya te lo anotó, no hagas nada. Si no, vuelve a enviarlo.'],
+    perdido:   ['Este pedido ya no está en el sistema', 'Pregúntale al mesero si lo tiene. Si no, vuelve a enviarlo.'],
     cancelado: ['Este pedido se retiró', 'Lo cambiaste o lo retiraste desde este celular.']
 };
 
 /* Lo que se pide con la mesa ya aceptada: no hay código que enseñar. */
 const TEXTOS_MAS = {
-    pendiente: ['Tu pedido le llegó al mesero', 'Lo ve en su pantalla sin escanear nada. En cuanto lo acepte, pasa a la cocina.'],
-    aceptado:  ['Tu pedido fue aceptado', 'El mesero ya lo pasó a la cocina.'],
-    rechazado: ['El mesero no aceptó este pedido', 'Pregúntale qué pasó. Puedes volver a armarlo.'],
-    vencido:   ['Nadie aceptó este pedido a tiempo', 'Llama al mesero o vuelve a armarlo.'],
-    cancelado: ['Este pedido se retiró', 'Lo cambiaste o lo retiraste desde este celular.']
+    pendiente: ['Tu pedido le llegó al mesero', 'Le sale en su pantalla, sin mostrar nada. En cuanto lo acepte, pasa a la cocina.'],
+    aceptado:  ['¡Listo! El mesero confirmó tu pedido', 'Ya va a la cocina.'],
+    rechazado: TEXTOS_QR.rechazado,
+    vencido:   ['Nadie aceptó este pedido a tiempo', 'Si el mesero ya te lo anotó, no hagas nada. Si no, vuelve a enviarlo.'],
+    perdido:   TEXTOS_QR.perdido,
+    cancelado: TEXTOS_QR.cancelado
 };
 
 const TEXTOS_DOMI = {
-    pendiente: ['Tu pedido fue enviado al restaurante', 'Tu pedido está pendiente de aceptación por el restaurante.'],
-    aceptado:  ['Tu pedido fue aceptado', 'Ya lo estamos preparando para llevártelo.'],
+    pendiente: ['Tu pedido le llegó al restaurante', 'Falta que lo acepten. Aquí mismo te avisamos.'],
+    aceptado:  ['¡Listo! El restaurante aceptó tu pedido', 'Ya lo estamos preparando para llevártelo.'],
     rechazado: ['El restaurante no pudo aceptar tu pedido', 'Escríbenos por WhatsApp para saber qué pasó.'],
-    vencido:   ['Tu pedido no se confirmó a tiempo', 'Escríbenos por WhatsApp para saber qué pasó.']
+    vencido:   ['Tu pedido no se confirmó a tiempo', 'Escríbenos por WhatsApp para saber qué pasó.'],
+    perdido:   ['Este pedido ya no está en el sistema', 'Escríbenos por WhatsApp para saber qué pasó.']
 };
+
+/** Lo que terminó mal: no espera a nadie, y hay que decidir qué hacer con él. */
+const salioMal = a => ['rechazado', 'vencido', 'perdido'].includes(a.estado);
 
 function mostrarQR() {
     const a = leerLocal(LLAVE_QR, null);
@@ -1274,16 +1470,16 @@ function mostrarQR() {
     pintarQR(a);
     document.getElementById('qr-modal').classList.add('open');
     document.body.style.overflow = 'hidden';
-    pintarPastilla();
+    ponerAlDia();
 }
 
 function cerrarQR() {
     document.getElementById('qr-modal').classList.remove('open');
     document.body.style.overflow = '';
     const a = leerLocal(LLAVE_QR, null);
-    // Lo resuelto ya se leyó: se va. Lo que espera sigue en la pastilla.
+    // Lo resuelto ya se leyó: se va. Lo que espera sigue en la barra de abajo.
     if (a && a.estado !== 'pendiente' && a.estado !== 'enviando') guardarLocal(LLAVE_QR, null);
-    pintarPastilla();
+    ponerAlDia();
 }
 
 const horaCorta = ts => new Date(ts).toLocaleTimeString('es-EC', { hour: '2-digit', minute: '2-digit' });
@@ -1325,7 +1521,7 @@ async function pintarQR(a) {
     const codigoHtml = !conCodigo ? ''
         : deMas ? `<p class="qr-espera"><span class="qr-punto"></span> Esperando que el mesero lo acepte</p>`
         : `<div class="qr-codigo" id="qr-codigo"></div>
-           <p class="qr-espera"><span class="qr-punto"></span> Tu pedido está esperando confirmación</p>`;
+           <p class="qr-espera"><span class="qr-punto"></span> Esperando que el mesero lo escanee</p>`;
 
     document.getElementById('qr-papel').innerHTML = `
         <div class="qr-estado ${a.estado}">
@@ -1346,14 +1542,20 @@ async function pintarQR(a) {
             <div class="qr-linea qr-total"><span>${aceptado && a.fuera ? 'Total de lo aceptado' : 'Total'}</span><span>${money(totalFinal)}</span></div>
         </div>`;
 
-    const otraVez = a.estado === 'rechazado' || a.estado === 'vencido';
+    const otraVez = salioMal(a);
+    const espera = a.estado === 'pendiente' && !domicilio;
     document.getElementById('qr-acciones').innerHTML = `
-        ${otraVez ? `<button class="btn-confirmar" data-qr-otra-vez><i class="fas fa-rotate-left"></i> Volver a armar el pedido</button>` : ''}
+        ${otraVez ? `<button class="btn-confirmar" data-qr-otra-vez><i class="fas fa-rotate-left"></i> Volver a enviarlo</button>` : ''}
         ${domicilio && otraVez && CFG.whatsapp ? `<a class="btn-wa" target="_blank" rel="noopener"
             href="https://wa.me/${CFG.whatsapp}"><i class="fab fa-whatsapp"></i> Escribir por WhatsApp</a>` : ''}
         ${aceptado && !domicilio && miMesa() ? `<button class="btn-confirmar" data-qr-mimesa><i class="fas fa-utensils"></i> Ver mi mesa</button>` : ''}
-        <button class="btn-cerrar-comanda" data-qr-cerrar>${a.estado === 'pendiente' ? 'Seguir viendo el menú' : 'Listo'}</button>
-        ${a.estado === 'pendiente' && !domicilio ? `<button class="qr-cambiar" data-qr-cambiar><i class="fas fa-pen"></i> Cambiar mi pedido</button>` : ''}`;
+        ${espera && deMas ? `<button class="btn-confirmar" data-qr-llamar><i class="fas fa-bell-concierge"></i> Llamar al mesero</button>` : ''}
+        <button class="btn-cerrar-comanda" data-qr-cerrar>${a.estado === 'pendiente' ? 'Seguir viendo el menú' : otraVez ? 'Ya no hace falta' : 'Listo'}</button>
+        ${espera ? `
+            <div class="qr-otras">
+                <button class="qr-cambiar" data-qr-cambiar><i class="fas fa-pen"></i> Cambiar mi pedido</button>
+                <button class="qr-cambiar" data-ya-lo-tomo><i class="fas fa-check"></i> El mesero ya me lo anotó</button>
+            </div>` : ''}`;
 
     if (!conCodigo || deMas) return;
 
@@ -1379,23 +1581,23 @@ const enlaceDelCodigo = codigo =>
 const escapar = t => String(t == null ? '' : t)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-/** El botón chico que queda arriba mientras el pedido espera. */
-function pintarPastilla() {
-    const p = document.getElementById('qr-pill');
-    const a = leerLocal(LLAVE_QR, null);
-    const abierto = document.getElementById('qr-modal').classList.contains('open');
-    if (!a || abierto) { p.hidden = true; document.body.classList.remove('qr-esperando'); return; }
+/**
+ * Todo lo que depende de en qué va el pedido, de una vez: la barra de
+ * abajo, los pasos de arriba y el pedido si está abierto. Antes cada
+ * sitio se ponía al día por su lado —una pastilla arriba, una barra
+ * abajo— y decían cosas distintas del mismo pedido.
+ */
+function ponerAlDia() {
+    if (typeof pintarBarra === 'function') pintarBarra();
+    pintarGuia();
+    if (document.getElementById('cart-modal').classList.contains('open')) renderCarrito();
+}
 
-    p.hidden = false;
-    document.body.classList.add('qr-esperando');
-    p.className = 'qr-pill ' + a.estado;
-    p.innerHTML = a.estado === 'pendiente'
-        ? (a.clase === 'domicilio' ? '<i class="fas fa-clock"></i> Tu pedido espera aceptación · Ver'
-          : a.pase ? '<i class="fas fa-clock"></i> Tu pedido espera al mesero · Ver'
-          : '<i class="fas fa-receipt"></i> Tu pedido espera · Ver mi código')
-        : a.estado === 'aceptado' ? '<i class="fas fa-check"></i> Tu pedido fue aceptado · Ver'
-        : a.estado === 'cancelado' ? '<i class="fas fa-circle-exclamation"></i> Tu pedido se retiró · Ver'
-        : '<i class="fas fa-circle-exclamation"></i> Tu pedido no se aceptó · Ver';
+/** Tocar la barra: el pedido, si hay algo que hacer con él; si no, la mesa. */
+function tocarBarra() {
+    quitarAviso();
+    if (leerLocal(LLAVE_QR, null)) mostrarQR();
+    else abrirMiMesa();
 }
 
 /* ---------- Seguirle la pista ---------- */
@@ -1411,9 +1613,16 @@ async function refrescarEstado(a) {
     try {
         info = a.clase === 'domicilio'
             ? { estado: await Servicio.estadoDomicilio(a.enlace, a.id) }
-            : await Servicio.leerPedidoQR(a.codigo);
+            : await Servicio.leerPedidoQR(a.codigo, a.enviado);
     } catch (e) { info = undefined; }
-    if (!info || !info.estado || info.estado === 'no-existe') return a;
+    if (!info || !info.estado) return a;
+    /* Ya no está: se vació el servicio con el pedido esperando. Antes no
+       se decía nada, el celular lo daba por pendiente para siempre y cada
+       cosa que se quería sumar rebotaba. */
+    if (info.estado === 'no-existe') {
+        if (Date.now() - a.enviado < 15000) return a;      // recién mandado: todavía puede estar llegando
+        info.estado = 'perdido';
+    }
 
     const ahora = leerLocal(LLAVE_QR, null);
     const mismo = !!ahora && ahora.enviado === a.enviado;
@@ -1426,11 +1635,35 @@ async function refrescarEstado(a) {
     if (typeof info.total === 'number') registro.totalAceptado = info.total;
     if (mismo) guardarLocal(LLAVE_QR, registro);
     alResolverse(registro);
-    if (mismo) {
-        if (document.getElementById('qr-modal').classList.contains('open')) pintarQR(registro);
-        pintarPastilla();
-    }
+    if (mismo) contarComoQuedo(registro);
     return registro;
+}
+
+/**
+ * Se le dice cómo quedó. Con la pantalla del código abierta, ahí mismo. Si
+ * está mirando la carta, una buena noticia no le tapa lo que hace: sale la
+ * cinta verde y la barra sigue. Solo se le abre cuando faltó un plato, que
+ * es algo que tiene que leer.
+ */
+function contarComoQuedo(a) {
+    const abierto = document.getElementById('qr-modal').classList.contains('open');
+    if (abierto) pintarQR(a);
+    else if (a.estado === 'aceptado' && a.fuera) { mostrarQR(); return; }
+    else if (a.estado === 'aceptado') {
+        guardarLocal(LLAVE_QR, null);
+        avisar(a.clase === 'domicilio' ? '¡Listo! El restaurante aceptó tu pedido.'
+                                       : '¡Listo! El mesero confirmó tu pedido: ya va a la cocina.', 8, 'bien');
+    } else if (a.estado === 'rechazado') {
+        avisar(a.clase === 'domicilio' ? 'El restaurante no pudo aceptar tu pedido. Toca la barra de abajo para ver.'
+                                       : 'El mesero no aceptó tu pedido. Toca la barra de abajo para ver.', 9);
+    }
+    ponerAlDia();
+}
+
+/** Un pedido de otro día no se arrastra: ni se enseña ni estorba para pedir. */
+function soltarLoViejo() {
+    const a = leerLocal(LLAVE_QR, null);
+    if (a && Date.now() - (a.enviado || 0) > VIDA_MESA) guardarLocal(LLAVE_QR, null);
 }
 
 /**
@@ -1460,14 +1693,14 @@ function alResolverse(a) {
     if (a.estado !== 'aceptado') return;
     if (a.clase === 'qr') recordarMesa(a);
     const m = miMesa();
-    const pedido = Store.guardarPedido({
+    Store.guardarPedido({
         items: a.items, total: typeof a.totalAceptado === 'number' ? a.totalAceptado : a.total,
         mesa: a.mesaFinal != null ? a.mesaFinal : (a.mesa || 0), nota: a.nota,
         aceptoSugerencia: !!a.sugerencia,
         aceptado: true, estimado: estimadoDe(a.items),
         donde: a.clase === 'domicilio' ? 'A domicilio' : (m ? dondeDeMiMesa(m) : '')
     });
-    if (typeof iniciarTracker === 'function') iniciarTracker(pedido);
+    if (typeof pintarBarra === 'function') pintarBarra();
 }
 
 /** Rechazado o vencido: lo que había elegido vuelve al carrito. */
@@ -1535,7 +1768,8 @@ function pintarMiMesa(aviso) {
 
     panel.innerHTML = `
         <h2 id="mimesa-titulo"><i class="fas fa-${m.tipo === 'llevar' ? 'bag-shopping' : 'utensils'}"></i> ${escapar(dondeDeMiMesa(m))}</h2>
-        <p>Desde este celular puedes pedir más, llamar al mesero o pedir la cuenta, sin mostrar ningún código.</p>
+        <p>Pide más cuando quieras: le llega directo al mesero, sin mostrar ningún código.</p>
+        <button class="btn-confirmar mimesa-mas" data-cerrar-mimesa><i class="fas fa-plus"></i> Pedir algo más</button>
         ${espera ? `<div class="mimesa-estado espera"><span class="qr-punto"></span> Tienes un pedido esperando que el mesero lo acepte.</div>`
           : ultimo ? `<div class="mimesa-estado">Tu último pedido se aceptó ${min < 1 ? 'hace un momento' : `hace ${min} min`}${est && min < 120 ? ` · esos platos suelen tardar unos ${est} min` : ''}.</div>` : ''}
         <div class="mimesa-botones">
@@ -1556,7 +1790,6 @@ function pintarMiMesa(aviso) {
                 </div>`).join('')}
             <div class="mimesa-total"><span>Pedido desde este celular</span><strong>${money(total)}</strong></div>
             <p class="mimesa-nota">La cuenta de la mesa la lleva el mesero: puede incluir lo que pidieron otros celulares o lo que le pidieron a él directamente.</p>` : ''}
-        <button class="btn-confirmar" data-cerrar-mimesa><i class="fas fa-utensils"></i> Pedir algo más</button>
         <button class="mesa-cancelar" data-olvidar-mesa>Ya no estoy en ${m.tipo === 'llevar' ? 'este pedido' : 'esta mesa'}</button>`;
 }
 
@@ -1579,6 +1812,7 @@ async function llamarDesdeAqui(que) {
     if (r.motivo === 'pase-vencido') {
         olvidarMesa();
         cerrarMiMesa();
+        ponerAlDia();
         avisar('Tu cuenta ya se cerró, así que el celular ya no avisa. Si necesitas algo, llama al mesero con la mano.', 10);
         return;
     }
@@ -1638,8 +1872,6 @@ async function revisarEnlace() {
     if (!DOMICILIO || typeof Servicio === 'undefined') return;
     const banner = document.getElementById('domi-banner');
     document.body.classList.add('modo-domicilio');
-    document.getElementById('cart-confirmar').innerHTML =
-        '<i class="fas fa-location-dot"></i> Continuar con la dirección';
 
     enlaceDomicilio = await Servicio.leerEnlace(DOMICILIO);
     const ok = enlaceDomicilio.estado === 'ok' || enlaceDomicilio.estado === 'sin-red';
@@ -1827,7 +2059,7 @@ async function enviarPedido(mesa) {
     Store.enviarVistas();
     mostrarComanda(pedido);
 
-    if (typeof iniciarTracker === 'function') iniciarTracker(pedido);
+    if (typeof pintarBarra === 'function') pintarBarra();
 }
 
 function mostrarComanda(pedido) {
@@ -1949,8 +2181,13 @@ function conectarEventos() {
         const personalizar = e.target.closest('[data-personalizar]');
         if (personalizar) { abrirPlato(personalizar.dataset.personalizar); return; }
 
+        if (e.target.closest('#aviso-agotado')) { quitarAviso(); return; }
+
         const add = e.target.closest('[data-add]');
         if (add) { agregarPlato(add.dataset.add); return; }
+
+        const menos = e.target.closest('[data-menos]');
+        if (menos) { quitarPlato(menos.dataset.menos); return; }
 
         const foto = e.target.closest('[data-foto]');
         if (foto) { pasarFoto(foto); return; }
@@ -1969,7 +2206,7 @@ function conectarEventos() {
         const mesa = e.target.closest('[data-mesa]');
         if (mesa) { enviarPedido(Number(mesa.dataset.mesa)); return; }
 
-        // ¿Cómo lo quieres? — aquí, para llevar, y volver
+        // Para llevar, y volver a las mesas
         const paso = e.target.closest('[data-paso]');
         if (paso) { pintarPaso(paso.dataset.paso); return; }
 
@@ -1977,17 +2214,17 @@ function conectarEventos() {
         if (e.target.closest('[data-cerrar-mesa]')) { cerrarMesaModal(); return; }
 
         // Con la mesa ya aceptada, o con un pedido esperando
-        if (e.target.closest('[data-enviar-mas]')) { const m = miMesa(); if (m) enviarConQR(pedirParaMiMesa(m)); else pintarPaso('como'); return; }
-        if (e.target.closest('[data-olvidar-y-pedir]')) { olvidarMesa(); pintarPaso('como'); return; }
-        if (e.target.closest('[data-sumar]')) { sumarAlQueEspera(); return; }
-        if (e.target.closest('[data-ver-codigo]')) { cerrarMesaModal(); mostrarQR(); return; }
+        if (e.target.closest('[data-olvidar-y-pedir]')) { olvidarMesa(); ponerAlDia(); preguntarMesa(); return; }
+        if (e.target.closest('[data-ver-codigo]')) { cerrarCarrito(); mostrarQR(); return; }
+        if (e.target.closest('[data-ya-lo-tomo]')) { yaMeLoAnoto(); return; }
+        if (e.target.closest('[data-seguir-viendo]')) { cerrarCarrito(); return; }
 
         // La pantalla del código
         if (e.target.closest('[data-qr-cerrar]')) { cerrarQR(); return; }
         if (e.target.closest('[data-qr-otra-vez]')) { volverAArmar(); return; }
         if (e.target.closest('[data-qr-cambiar]')) { cambiarMiPedido(); return; }
         if (e.target.closest('[data-qr-mimesa]')) { cerrarQR(); abrirMiMesa(); return; }
-        if (e.target.closest('#qr-pill')) { mostrarQR(); return; }
+        if (e.target.closest('[data-qr-llamar]')) { cerrarQR(); abrirMiMesa(); llamarDesdeAqui('mesero'); return; }
 
         // Mi mesa: llamar, la cuenta, lo pedido
         const llamar = e.target.closest('[data-llamar]');
@@ -1997,10 +2234,11 @@ function conectarEventos() {
             if (!confirm('¿Ya no estás en esta mesa? Este celular deja de pedir para ella. Lo que ya pediste no cambia.')) return;
             olvidarMesa();
             cerrarMiMesa();
+            ponerAlDia();
             avisar('Listo: este celular ya no pide para esa mesa.', 5, 'bien');
             return;
         }
-        if (e.target.closest('#order-tracker')) { abrirMiMesa(); return; }
+        if (e.target.closest('#order-tracker')) { tocarBarra(); return; }
 
         // A domicilio
         if (e.target.closest('[data-cerrar-domi]')) { cerrarDomicilio(); return; }
@@ -2011,8 +2249,8 @@ function conectarEventos() {
     // El nombre del pedido para llevar se manda también con la tecla Enter
     document.addEventListener('keydown', e => {
         if (e.key === 'Enter' && e.target && e.target.id === 'llevar-nombre') { e.preventDefault(); enviarLlevar(); }
-        // La barra de "mi mesa" se abre también con el teclado
-        if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.id === 'order-tracker') { e.preventDefault(); abrirMiMesa(); }
+        // La barra de abajo se abre también con el teclado
+        if ((e.key === 'Enter' || e.key === ' ') && e.target && e.target.id === 'order-tracker') { e.preventDefault(); tocarBarra(); }
         // Escape cierra la hoja que esté arriba, sin guardar nada
         if (e.key === 'Escape') {
             if (document.getElementById('plato-modal').classList.contains('open')) cancelarPlato();
@@ -2056,10 +2294,23 @@ function conectarEventos() {
        cambia de app, no plato por plato mientras hace scroll: no corre
        ninguna prisa y así la red queda libre para lo que sí importa. */
     document.addEventListener('visibilitychange', () => {
-        if (document.hidden) Store.enviarVistas();
-        else seguirElPedido();          // de vuelta: en qué va el pedido
+        if (document.hidden) { Store.enviarVistas(); return; }
+        soltarLoViejo();                // de vuelta: en qué va el pedido
+        ponerAlDia();
+        seguirElPedido();
+        revisarMiMesa();
     });
     window.addEventListener('pagehide', () => Store.enviarVistas());
+
+    /* La flecha de subir sale cuando el dedo va hacia arriba y hay carta de
+       sobra encima. Bajando estorbaba: caía justo sobre el "+" de los platos. */
+    let antes = 0;
+    window.addEventListener('scroll', () => {
+        const y = window.scrollY;
+        if (Math.abs(y - antes) < 12) return;
+        document.body.classList.toggle('subiendo', y < antes && y > 700);
+        antes = y;
+    }, { passive: true });
 }
 
 /**
@@ -2095,7 +2346,7 @@ function redibujarMenu() {
                                         : 'Se acabó una de las carnes de tu mixto. Escoge otra antes de enviar.');
     }
     actualizarBarra();
-    if (document.getElementById('cart-modal').classList.contains('open')) renderCarrito();
+    ponerAlDia();
     if (editandoPlato) pintarPlato();
 }
 
@@ -2124,6 +2375,12 @@ function avisar(texto, segundos, tono) {
     aviso.classList.add('visible');
     clearTimeout(avisar._t);
     avisar._t = setTimeout(() => aviso.classList.remove('visible'), (segundos || 6) * 1000);
+}
+
+/** Ya lo leyó, o pasó a otra cosa: que no le tape el título de lo que abre. */
+function quitarAviso() {
+    clearTimeout(avisar._t);
+    document.getElementById('aviso-agotado').classList.remove('visible');
 }
 
 function avisarAgotado() {
@@ -2169,6 +2426,7 @@ function escucharCambiosDelLocal() {
         Store.aplicarConfigRemota(datos, ruta, esRetoque);
         CFG = Store.getConfig();
         renderInfoLocal();
+        ponerAlDia();
     });
 }
 
@@ -2195,9 +2453,17 @@ function iniciarApp() {
 
     /* Un pedido que se mandó y todavía espera sigue a la vista, aunque
        se haya cerrado la página entre medio. */
-    pintarPastilla();
+    soltarLoViejo();
+    ponerAlDia();
     seguirElPedido();
+    revisarMiMesa();
     revisarEnlace();
+
+    // Llega la hora de pedir, o se pasa, con la carta abierta
+    setInterval(() => {
+        pintarGuia();
+        if (document.getElementById('cart-modal').classList.contains('open')) pintarPieCarrito();
+    }, 30000);
 }
 
 /** Para llevar: sin nombre no sale, igual que en la comanda del mesero. */
