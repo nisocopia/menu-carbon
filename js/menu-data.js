@@ -38,6 +38,27 @@ const RESTAURANTE = {
     pedirHasta: '22:30',
     husoLocal:  -5,
 
+    /* HASTA CUÁNDO SE CAMBIA UN PEDIDO QUE YA SE ENVIÓ.
+
+       minutosCambioTotal  desde que se envía, este rato se puede cambiar
+                           TODO, también la proteína.
+       colaProtegida       pasado ese rato, cuántas tandas del principio
+                           de la cola quedan protegidas: el parrillero ya
+                           las tiene en la parrilla o las va a tomar
+                           enseguida, y solo se les cambian los
+                           acompañantes. Con 4, desde la posición 5 se
+                           sigue pudiendo cambiar todo.
+
+       Se escriben AQUÍ Y EN NINGÚN OTRO SITIO. Las pantallas los leen de
+       aquí, y las reglas de Firebase —que no pueden leer un archivo— los
+       llevan dentro: los pone este programa, y luego se publican:
+
+           node scripts/poner-limites.js
+
+       Hay una comprobación que falla si los dos no dicen lo mismo. */
+    minutosCambioTotal: 3,
+    colaProtegida:      4,
+
     /* Quién es el dueño. Se saca de Firebase → Authentication → Users,
        columna User UID.
 
@@ -294,12 +315,16 @@ const PRODUCTOS = {
    - termino:   true si se le puede pedir el término (solo la carne)
    - tarrina:   true si al llevárselo hay que ponerle tarrina. Se cobra
                 sola, una por unidad: el mesero no hace cuentas.
-   - editableSiempre: true deja seguir tocando ese plato después del
-                minuto de gracia. Es para lo que no se cocina —bebidas y
-                porciones sueltas—, que se piden a mitad de la comida.
-                Lo que NO lo lleva queda bloqueado pasado el minuto, que
-                es lo seguro: cuando la proteína ya está en la parrilla,
+   - editableSiempre: true deja seguir tocando ese plato hasta que se
+                paga, esté como esté la tanda. Es para lo que no se cocina
+                —bebidas y porciones sueltas—, que se piden a mitad de la
+                comida. Lo que NO lo lleva se cambia mientras lo permitan
+                minutosCambioTotal y colaProtegida (arriba), que es lo
+                seguro: cuando la proteína ya está en la parrilla,
                 cambiarla es como no haberla pedido.
+                OJO: la nube no lee este campo. Lo reconoce por la primera
+                letra del id: b, r, t y x. Una categoría nueva con esto
+                puesto necesita ids que empiecen por una de esas.
    ------------------------------------------------------------ */
 
 const MENU = [
@@ -450,8 +475,8 @@ const MENU = [
         estacion: 'cocina',
         sugerible: true,          // <- estas aparecen como sugerencia al cerrar el pedido
         // Se piden a mitad de la comida, cuando el plato fuerte ya lleva
-        // rato en la parrilla. Por eso siguen siendo editables después
-        // del minuto de gracia.
+        // rato en la parrilla. Por eso se pueden cambiar hasta que se
+        // paga la cuenta.
         editableSiempre: true,
         /* La guarnición de una porción es ella misma. Se declara porque
            la cocina cuenta con esto el arroz que tiene pedido y todavía

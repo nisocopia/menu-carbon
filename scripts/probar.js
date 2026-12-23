@@ -604,10 +604,13 @@ function probarTarrina() {
 }
 
 /* ============================================================
-   EL MINUTO DE GRACIA Y LA ANULACIÓN
+   LOS MINUTOS DE CAMBIO TOTAL Y LA ANULACIÓN
    ============================================================ */
 
-function probarEdicion() {
+/** Los platos como se leen en pantalla: los iguales, juntos. */
+const juntos = (corre, items) => corre(`Servicio.agrupar(${JSON.stringify(items || [])})`);
+
+async function probarEdicion() {
     console.log('\n--- Hasta cuándo se puede tocar una tanda ---');
     nubeLimpia();
     const { corre } = celular('mesero');
@@ -616,15 +619,20 @@ function probarEdicion() {
         { platoId:'p5', nombre:'Pollo Asado', precio:3.5, cantidad:1 }] })`);
 
     comprobar('recién enviada se puede tocar entera', corre(`Servicio.edicionDe(Servicio.getComandas()['${c.id}'])`), 'todo');
-    comprobar('y queda cuenta regresiva', corre(`Servicio.graciaRestante(Servicio.getComandas()['${c.id}']) > 55`), true);
+    comprobar('y queda cuenta regresiva', corre(`Servicio.graciaRestante(Servicio.getComandas()['${c.id}']) > 175`), true);
 
-    // Se envejece la comanda a mano: pasó el minuto
-    corre(`(() => { const t = Servicio.getComandas();
-        t['${c.id}'].creado = Date.now() - 90000;
+    // Se envejece la comanda a mano
+    const envejecer = s => corre(`(() => { const t = Servicio.getComandas();
+        t['${c.id}'].creado = Date.now() - ${s} * 1000;
         localStorage.setItem('srv_comandas', JSON.stringify(t)); })()`);
+    const modo = () => corre(`Servicio.edicionDe(Servicio.getComandas()['${c.id}'])`);
 
-    comprobar('pasado el minuto, solo agregados',
-        corre(`Servicio.edicionDe(Servicio.getComandas()['${c.id}'])`), 'agregados');
+    envejecer(90);
+    comprobar('al minuto y medio todavía se puede cambiar todo', modo(), 'todo');
+    envejecer(181);
+    comprobar('si todavía no salió de este celular, nadie la ha visto: se cambia entera', modo(), 'todo');
+    await respirar();
+    comprobar('pasados los 3 minutos, solo los acompañantes', modo(), 'acompanantes');
 
     comprobar('la cola se puede agregar siempre',      corre(`Servicio.editableSiempre('b3')`), true);
     comprobar('el arroz suelto también',               corre(`Servicio.editableSiempre('r1')`), true);
@@ -636,6 +644,7 @@ function probarEdicion() {
     comprobar('todavía se puede anular', corre(`Servicio.puedeAnular(Servicio.getComandas()['${c.id}']).ok`), true);
 
     corre(`Servicio.marcarSacado('${c.id}', true)`);
+    comprobar('ya fuera de la parrilla, ni los acompañantes: solo bebidas y porciones', modo(), 'agregados');
     const bloqueada = corre(`Servicio.puedeAnular(Servicio.getComandas()['${c.id}'])`);
     comprobar('si el asador ya la sacó, no se anula', bloqueada.ok, false);
     comprobar('y dice con quién hablar', /asador/i.test(bloqueada.motivo), true);
@@ -656,8 +665,8 @@ function probarEdicion() {
     comprobar('editar conserva el id',      editada.id, c2.id);
     comprobar('editar conserva la tanda',   editada.tanda, c2.tanda);
     comprobar('y rehace el código',         editada.codigo, 'M6 · 2CH');
-    comprobar('los platos nuevos traen su estación',
-        editada.items.map(i => i.estacion), ['asador']);
+    comprobar('los platos nuevos traen su estación, cada uno en su fila',
+        editada.items.map(i => i.cantidad + ' ' + i.estacion), ['1 asador', '1 asador']);
 }
 
 /* ============================================================
@@ -743,8 +752,8 @@ function probarChecklist() {
 /* ============================================================
    AGREGARLE ALGO A UNA TANDA QUE YA ESTÁ EN MARCHA
 
-   Pasado el minuto, el ticket ya lo contaron en la parrilla y en la
-   cocina. Meterle una línea encima es hacer crecer un papel que alguien
+   Pasados los 3 minutos, el ticket ya lo contaron en la parrilla y en
+   la cocina. Meterle una línea encima es hacer crecer un papel que alguien
    tiene en la mano a media faena. Sale como tanda nueva y hace su turno
    al final, como en el cuaderno: primero en entrar, primero en salir.
 
@@ -768,10 +777,10 @@ async function probarAgregarATandaEnMarcha() {
     todasDe(corre, 'frejol');
     await corre.esperando(`enviar()`);
 
-    // Se envejecen las dos: ya pasó el minuto de gracia de las dos
+    // Se envejecen las dos: ya pasaron los minutos de cambio total de las dos
     corre(`(() => {
         const t = Servicio.getComandas();
-        Object.values(t).forEach(c => { c.creado = Date.now() - (c.mesa === 5 ? 180000 : 120000); });
+        Object.values(t).forEach(c => { c.creado = Date.now() - (c.mesa === 5 ? 400000 : 300000); });
         localStorage.setItem('srv_comandas', JSON.stringify(t));
     })()`);
 
@@ -780,7 +789,9 @@ async function probarAgregarATandaEnMarcha() {
     corre(`verMesa(5)`);
     corre(`abrirEdicion('${idMesa5}')`);
     comprobar('la tanda en marcha se abre para agregar, no para rehacer',
-        corre(`editandoTanda.modo`), 'agregados');
+        corre(`editandoTanda.modo`), 'acompanantes');
+    comprobar('las chuletas salen con candado', corre(`borrador.map(i => i.nombre + ':' + !!i.fijo)`),
+        ['Chuleta:true', 'Arroz:false']);
 
     corre(`agregarAlBorrador(Store.findPlato('p2'), 1)`);   // la chuleta que llamaron a pedir
     comprobar('y se avisa en la pantalla antes de enviar',
@@ -795,7 +806,7 @@ async function probarAgregarATandaEnMarcha() {
         ['1. M5 · 4CH 1 Arroz', '2. M4 · 2PO', '3. M5b · 1CH']);
 
     const deMesa5 = corre(`Servicio.tandasDe({ mesa: 5 })
-        .map(c => c.codigo + ': ' + c.items.map(i => i.cantidad + ' ' + i.nombre).join(' + '))`);
+        .map(c => c.codigo + ': ' + Servicio.agrupar(c.items).map(i => i.cantidad + ' ' + i.nombre).join(' + '))`);
     comprobar('la tanda de antes se queda como estaba', deMesa5[0], 'M5 · 4CH 1 Arroz: 4 Chuleta + 1 Arroz');
     comprobar('y la nueva lleva solo lo que se agregó', deMesa5[1], 'M5b · 1CH: 1 Chuleta');
 
@@ -858,9 +869,15 @@ function llavesDeComanda() {
     const equipo = vm.runInContext('EQUIPO', ctx);            // uid -> rol
     const uidDe = rol => Object.keys(equipo).find(u => equipo[u] === rol);
 
+    /* `campo` puede venir con su camino ("items/0/menestra"). El permiso
+       de un sitio vale para lo que tiene debajo, así que basta con que
+       lo dé cualquiera de los pasos. */
     return (campo, rol) => {
-        const regla = (campos[campo] && campos[campo]['.write']) || '';
-        return regla.includes(uidDe(rol));
+        let nodo = campos;
+        return campo.split('/').some(paso => {
+            nodo = nodo && (nodo[paso] || nodo[Object.keys(nodo).find(k => k[0] === '$')]);
+            return !!nodo && String(nodo['.write'] || '').includes(uidDe(rol));
+        });
     };
 }
 
@@ -871,6 +888,15 @@ const MANDA = {
     cubiertos: ['mesero', 'parrilla'],
     codigo:    ['mesero', 'parrilla'],
     editado:   ['mesero', 'parrilla'],
+    parrilla:  ['mesero', 'parrilla'],              // si ocupa puesto en la cola
+    edicion:   ['mesero', 'parrilla'],              // cuál fue la última corrección
+    'ediciones/x':      ['mesero', 'parrilla'],     // y su apunte
+    'items/0':          ['mesero', 'parrilla'],     // lo que no se cocina, en su fila
+    'items/0/sin':      ['mesero', 'parrilla'],     // los acompañantes, plato por plato
+    'items/0/cambio':   ['mesero', 'parrilla'],
+    'items/0/menestra': ['mesero', 'parrilla'],
+    'items/0/uid':      ['mesero', 'parrilla'],
+    'items/0/llevar':   ['mesero'],                 // al pasar la cuenta a para llevar
     nota:      ['mesero', 'parrilla'],
     mesa:      ['mesero'],                          // cambio de mesa
     nombre:    ['mesero'],                          // al pasar a para llevar
@@ -2706,10 +2732,10 @@ async function probarCambiarBebidaYaServida() {
     const uidJugo = corre(`borrador.find(i => i.platoId === 'b2').uid`);
     corre(`(() => { const it = borrador.find(i => i.uid === '${uidJugo}'); it.cantidad = 1; })()`);
     corre(`agregarAlBorrador(Store.findPlato('b4'), 1)`);   // Cola 1 L
-    corre(`guardarEdicion()`);
+    await corre.esperando(`guardarEdicion()`);
 
-    const quedo = corre(`Servicio.tandasDe({ mesa: 2 })
-        .flatMap(c => c.items).map(i => i.cantidad + ' ' + i.nombre)`);
+    const quedo = corre(`Servicio.agrupar(Servicio.tandasDe({ mesa: 2 })
+        .flatMap(c => c.items)).map(i => i.cantidad + ' ' + i.nombre)`);
     comprobar('quedó 1 jugo y 1 cola de litro',
         quedo, ['4 Pollo Asado', '1 Jugo de Mora', '1 Cola 1 L']);
 
@@ -3915,12 +3941,12 @@ function probarElPanelDelAsador() {
     const delGerente = listaDe('gerente');
     const delAsador  = listaDe('parrilla');
 
-    comprobar('el gerente ve las siete, con la de domicilio',
-        delGerente, ['hoy', 'menu', 'numeros', 'platos', 'gastos', 'domicilio', 'local']);
+    comprobar('el gerente ve las ocho, con la de mesas y platos y la de domicilio',
+        delGerente, ['hoy', 'menu', 'carta', 'numeros', 'platos', 'gastos', 'domicilio', 'local']);
     comprobar('el asador ve el menu, la contabilidad y los gastos',
         delAsador, ['menu', 'platos', 'gastos']);
-    comprobar('y NO los pedidos, los numeros ni el local',
-        ['hoy', 'numeros', 'local'].filter(t => delAsador.indexOf(t) >= 0), []);
+    comprobar('y NO los pedidos, las mesas y platos, los numeros ni el local',
+        ['hoy', 'carta', 'numeros', 'local'].filter(t => delAsador.indexOf(t) >= 0), []);
 
     /* Las pestanias que existen en el HTML son las que se pueden
        repartir: una lista que nombre una pestania que ya no existe deja
@@ -3977,7 +4003,7 @@ function probarElPanelDelAsador() {
 
     const gerente = puerta({ uid: uidDe('gerente'), rol: 'gerente' });
     comprobar('el gerente entra', gerente.entra, true);
-    comprobar('y ve las siete', gerente.pestanas.length, 7);
+    comprobar('y ve las ocho', gerente.pestanas.length, 8);
 
     const asador = puerta({ uid: ASADOR, rol: 'parrilla' });
     comprobar('el asador entra', asador.entra, true);
@@ -4099,7 +4125,10 @@ function probarElPanelDelAsador() {
     comprobar('y marcar que ya pago', deja(reglas.servicio.fiados['.write'], ASADOR), true);
 
     // La pestania Menu escribe agotados, precios y "lo que hay hoy"
-    comprobar('puede escribir el menu', deja(reglas.menu['.write'], ASADOR), true);
+    comprobar('puede escribir los agotados y los precios', deja(reglas.menu.overrides['.write'], ASADOR), true);
+    comprobar('y "lo que hay hoy"', deja(reglas.menu.stock['.write'], ASADOR), true);
+    comprobar('pero no crear mesas ni platos: eso es del gerente',
+        [deja(reglas.menu.mesas.$mesa['.write'], ASADOR), deja(reglas.menu.platos.$plato['.write'], ASADOR)], [false, false]);
 
     /* Y NADIE MAS SE COLO. Es la otra mitad: abrirle la puerta al asador
        no puede abrirsela a la cocina ni al mesero de rebote. */
@@ -4108,9 +4137,9 @@ function probarElPanelDelAsador() {
     comprobar('el mesero tampoco',
         deja(reglas.contabilidad['.read'], MESERO), false);
     comprobar('ni la cocina puede tocar el menu',
-        deja(reglas.menu['.write'], COCINA), false);
+        deja(JSON.stringify(reglas.menu), COCINA), false);
     comprobar('ni el mesero',
-        deja(reglas.menu['.write'], MESERO), false);
+        deja(JSON.stringify(reglas.menu), MESERO), false);
 }
 
 /* ============================================================
@@ -4355,13 +4384,15 @@ async function probarQueNoSePideLoProhibido() {
  * pantalla, "sin limite". Y al escribir el siguiente numero, esa basura
  * se publicaba a la nube y dejaba sin numero a todo el local.
  */
-function probarEcoDeLaNevera() {
+async function probarEcoDeLaNevera() {
     console.log('\n--- El numero de "Lo que hay hoy" no se borra solo ---');
     nubeLimpia();
     const { corre } = celular('gerente');
 
-    corre(`Store.setStock('pollo', 12)`);
-    corre(`Store.setStock('costilla', 6)`);
+    await corre(`Store.setStock('pollo', 12).salio`);
+    await corre(`Store.setStock('costilla', 6).salio`);
+    // La nube repite lo que acaba de guardar: desde ahí, manda ella
+    corre(`Store.aplicarStockRemoto(${JSON.stringify(sacarDeNube('menu/stock'))}, '/', false)`);
     comprobar('el gerente pone dos numeros',
         [corre(`Servicio.quedanDe('pollo')`), corre(`Servicio.quedanDe('costilla')`)], [12, 6]);
 
@@ -4503,97 +4534,317 @@ async function probarQueUnNumeroNoPisaAOtro() {
 }
 
 /**
- * El panel no le rehace la caja a quien está escribiendo.
- *
- * Cada eco de la nube volvía a dibujar "Lo que hay hoy" entera. Si en
- * ese momento alguien tenía el teclado puesto en la carne, perdía lo
- * tecleado y el teclado se cerraba: "no se guarda", y era que nunca
- * llegó a escribirse.
+ * Un pedazo de página de mentira, con lo justo para el panel: al ponerle
+ * HTML nacen nodos NUEVOS, y los de antes dejan de existir. Es lo que hace
+ * el navegador, y es lo que se tragaba los números.
  */
-async function probarQueSePuedeEscribirEnElPanel() {
-    console.log('\n--- El panel no borra el número que se está escribiendo ---');
-    nubeLimpia();
-    const { corre, ctx } = celular('gerente');
-
-    const nuevaCaja = () => {
-        const caja = {
-            innerHTML: '', dataset: {}, oyentes: {},
-            contains: el => !!el && el.dentro === caja,
-            addEventListener(tipo, f) { caja.oyentes[tipo] = f; },
-            querySelector: () => null, prepend() {}
+function cajaDeMentira() {
+    const nodo = html => {
+        const n = {
+            hijos: {}, oyentes: {}, dataset: {}, value: '', className: '', textContent: '', tagName: 'DIV',
+            contains: el => !!el && el.raiz === n,
+            addEventListener(tipo, f) { (n.oyentes[tipo] = n.oyentes[tipo] || []).push(f); },
+            closest: () => null, prepend() {}, querySelectorAll: () => []
         };
-        return caja;
+        let dentro = html;
+        Object.defineProperty(n, 'innerHTML', {
+            get: () => dentro,
+            set: h => { dentro = h; n.hijos = {}; n.veces = (n.veces || 0) + 1; }
+        });
+        /* Una fila existe si el HTML la nombra; lo de adentro de la fila se
+           da por bueno, que lo que importa aquí es si la fila es la misma. */
+        n.querySelector = sel => {
+            const id = (/^\[data-fila="([^"]+)"\]$/.exec(sel) || [])[1];
+            if (id && dentro.indexOf(`data-fila="${id}"`) < 0) return null;
+            if (!n.hijos[sel]) {
+                n.hijos[sel] = nodo('');
+                n.hijos[sel].dataset = /data-stock/.test(sel) ? { stock: n.clave }
+                    : /in-(nombre|precio)/.test(sel) ? { id: n.clave, campo: sel.slice(4) } : {};
+                n.hijos[sel].clave = id;
+                n.hijos[sel].raiz = n.raiz || n;
+                if (/data-stock|in-/.test(sel)) n.hijos[sel].tagName = 'INPUT';
+            }
+            return n.hijos[sel];
+        };
+        n.avisa = (tipo, target, mas) => (n.oyentes[tipo] || []).forEach(f =>
+            f(Object.assign({ target, preventDefault() {} }, mas)));
+        return n;
     };
-    const caja = nuevaCaja();
-    const editor = nuevaCaja();
+    return nodo('');
+}
 
-    ctx.document = {
-        activeElement: null,
-        addEventListener: () => {},
-        getElementById: id => (id === 'stock-hoy' ? caja : id === 'editor-menu' ? editor : null),
+function pantallaPanel(rol) {
+    const cel = celular(rol || 'gerente');
+    const nodos = { 'stock-hoy': cajaDeMentira(), 'editor-menu': cajaDeMentira() };
+    cel.ctx.document = {
+        activeElement: null, addEventListener: () => {},
+        getElementById: id => nodos[id] || null,
         querySelector: () => null, querySelectorAll: () => []
     };
-    ctx.sessionStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
-    vm.runInContext(fuente('js/panel.js'), ctx);
-    corre(`conectarStock(); conectarEditor()`);
+    cel.ctx.sessionStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+    vm.runInContext(fuente('js/panel.js'), cel.ctx);
+    cel.corre(`conectarStock(); conectarEditor(); renderStock(); renderEditorMenu()`);
 
-    corre(`Store.setStock('pollo', 12); renderStock(); renderEditorMenu()`);
-    comprobar('la caja se pinta con el pollo', /value="12"\s+data-stock="pollo"/.test(caja.innerHTML), true);
+    const caja = nodos['stock-hoy'], editor = nodos['editor-menu'];
+    const casilla = k => caja.querySelector(`[data-fila="${k}"]`).querySelector('[data-stock]');
+    const campo = (id, cual) => editor.querySelector(`[data-fila="${id}"]`).querySelector('.in-' + cual);
+    const foco = el => { cel.ctx.document.activeElement = el; };
 
-    // Alguien tiene el teclado puesto en la carne...
-    ctx.document.activeElement = { tagName: 'INPUT', dentro: caja };
-    const antes = caja.innerHTML;
+    /** Como el dedo: el foco sale de una casilla ANTES de entrar en la otra. */
+    const pasarA = (de, a, donde) => {
+        foco(null);                                  // en ese instante no está en ninguna
+        (donde || caja).avisa('focusout', de);
+        foco(a || null);
+    };
+    const teclear = (el, texto, donde) => { el.value = texto; (donde || caja).avisa('input', el); };
+    const dice = k => caja.querySelector(`[data-fila="${k}"]`).querySelector('[data-como]').innerHTML
+        .replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    const encendido = k => !caja.querySelector(`[data-fila="${k}"]`).querySelector('[data-guardar]').disabled;
 
-    // ...y justo llega de la nube otro número
-    corre(`aplicarMenuRemoto({ hay: 5, puesto: Date.now() }, '/stock/costilla', false);
+    return Object.assign(cel, { caja, editor, casilla, campo, foco, pasarA, teclear, dice, encendido });
+}
+
+/**
+ * "Pongo el stock y no se guarda; hay que ponerlo varias veces."
+ *
+ * LA CAUSA: cada número guardado volvía a dibujar la lista entera. Al pasar
+ * del pollo a la carne eso pasaba justo antes de entrar en la carne, y la
+ * casilla que el dedo acababa de tocar ya no existía. Lo que se tecleaba
+ * después no caía en ninguna parte.
+ */
+async function probarQueSePuedeEscribirEnElPanel() {
+    console.log('\n--- El stock se guarda a la primera ---');
+    nubeLimpia();
+    const p = pantallaPanel();
+    const { corre, ctx, caja, editor, casilla, campo, foco, pasarA, teclear, dice, encendido } = p;
+    const enNube = () => { const s = sacarDeNube('menu/stock') || {}; return Object.keys(s).map(k => k + ':' + s[k].hay); };
+
+    // Cuatro números seguidos, sin soltar la pantalla
+    const cuatro = ['pollo', 'carne', 'chuleta', 'costilla'];
+    const antes = cuatro.map(casilla);
+    const pintadas = caja.veces;
+    foco(casilla('pollo'));
+    cuatro.forEach((k, i) => {
+        teclear(casilla(k), String(20 + i));
+        pasarA(casilla(k), cuatro[i + 1] && casilla(cuatro[i + 1]));
+    });
+    await respirar(); await respirar();
+    comprobar('los cuatro números llegan a la nube',
+        enNube().sort(), ['carne:21', 'chuleta:22', 'costilla:23', 'pollo:20']);
+    comprobar('la lista no se rehízo ni una vez', caja.veces, pintadas);
+    comprobar('las casillas son las mismas que se tocaron', cuatro.map(casilla).every((c, i) => c === antes[i]), true);
+    comprobar('y cada una dice que se guardó', cuatro.map(dice),
+        ['quedan 20 Guardado', 'quedan 21 Guardado', 'quedan 22 Guardado', 'quedan 23 Guardado']);
+
+    // Llega un número de otro celular mientras alguien escribe en la carne
+    foco(casilla('carne'));
+    teclear(casilla('carne'), '3');
+    corre(`Store.aplicarMenuRemoto({ hay: 5, puesto: Date.now() + 1000 }, '/stock/camaron', false);
            renderStock(); renderEditorMenu()`);
-    comprobar('la caja NO se rehace mientras escribe', caja.innerHTML === antes, true);
-    comprobar('se queda apuntada para después', caja.dataset.porPintar, '1');
-    comprobar('pero el dato sí llegó', corre(`Servicio.quedanDe('costilla')`), 5);
+    comprobar('lo de otro celular entra sin tocar lo que se escribe',
+        [casilla('camaron').value, casilla('carne').value, dice('carne')], ['5', '3', 'quedan 21 Sin guardar']);
 
-    // Pasa de la carne a la chuleta: el foco sigue dentro
-    caja.oyentes.focusout();
+    // Y si aparece una fila nueva, se espera a que suelte la casilla
+    corre(`Store.aplicarMenuRemoto({ hay: 9, puesto: Date.now() + 1000 }, '/stock/e1', false); renderStock()`);
+    comprobar('una fila nueva espera a que suelten', [caja.veces, !!caja.querySelector('[data-fila="e1"]')], [pintadas, false]);
+    pasarA(casilla('carne'), null);
     await respirar();
-    comprobar('pasar de un número a otro no la rehace', caja.innerHTML === antes, true);
+    comprobar('al soltar aparece, y lo tecleado se guardó',
+        [casilla('e1').value, sacarDeNube('menu/stock/carne').hay], ['9', 3]);
 
-    // Suelta la caja
-    ctx.document.activeElement = null;
-    caja.oyentes.focusout();
+    /* ---- Enter, el botón, y no guardar dos veces ---- */
+    const mandados = k => p.propio.enviado.filter(e => e.rama === 'menu/stock/' + k).map(e => e.valor && e.valor.hay);
+    foco(casilla('chancho'));
+    teclear(casilla('chancho'), '7');
+    casilla('chancho').blur = () => pasarA(casilla('chancho'), null);
+    caja.avisa('keydown', casilla('chancho'), { key: 'Enter' });
     await respirar();
-    comprobar('al soltar se pinta con lo nuevo', /value="5"\s+data-stock="costilla"/.test(caja.innerHTML), true);
-    comprobar('y el pollo sigue', /value="12"\s+data-stock="pollo"/.test(caja.innerHTML), true);
-    comprobar('y ya no queda nada pendiente', caja.dataset.porPintar, undefined);
+    comprobar('con Enter se guarda, y una sola vez', mandados('chancho'), [7]);
 
-    // Lo mismo con un precio a medio escribir en el editor del menú
-    ctx.document.activeElement = { tagName: 'INPUT', dentro: editor };
-    const precio = editor.innerHTML;
-    corre(`aplicarMenuRemoto({ agotado: true }, '/overrides/p1', false); renderEditorMenu()`);
-    comprobar('un precio a medio escribir tampoco se pierde', editor.innerHTML === precio, true);
-    ctx.document.activeElement = null;
-    editor.oyentes.focusout();
+    // El número de ayer: hoy hay lo mismo y nadie cambia el texto
+    corre(`Store.aplicarStockRemoto({ hay: 12, puesto: Date.now() - 26 * 3600 * 1000 }, '/matambre', false); renderStock()`);
+    comprobar('el de ayer enciende el botón y lo explica', [encendido('matambre'), /toca Guardar/.test(dice('matambre'))], [true, true]);
+    corre(`guardarCasilla`)(casilla('matambre'));
     await respirar();
-    comprobar('y al soltar, el agotado aparece', editor.innerHTML !== precio, true);
+    comprobar('guardarlo otra vez vale, aunque sea el mismo', [mandados('matambre'), dice('matambre'), encendido('matambre')],
+        [[12], 'quedan 12 Guardado', false]);
+
+    // Pasar por una casilla sin tocar nada no manda nada
+    const n = p.propio.enviado.length;
+    foco(casilla('pollo')); pasarA(casilla('pollo'), null);
+    await respirar();
+    comprobar('pasar por encima no vuelve a contar desde cero', p.propio.enviado.length, n);
+
+    /* ---- Lo que no se entiende ---- */
+    for (const mal of ['5e', '-3', '2.5', 'dos', '12345']) {
+        foco(casilla('pollo')); teclear(casilla('pollo'), mal); pasarA(casilla('pollo'), null);
+    }
+    await respirar();
+    comprobar('un número mal escrito no se guarda ni borra el que había',
+        [sacarDeNube('menu/stock/pollo').hay, casilla('pollo').value, dice('pollo')],
+        [20, '12345', 'quedan 20 Escribe solo un número entero, sin letras ni decimales.']);
+    foco(casilla('pollo')); teclear(casilla('pollo'), ''); pasarA(casilla('pollo'), null);
+    await respirar();
+    comprobar('y vacío quita el límite, como siempre', [sacarDeNube('menu/stock/pollo'), dice('pollo')], [null, 'sin límite Guardado']);
+
+    /* ---- La nube dice que no ---- */
+    nube.prohibido = rama => rama === 'menu/stock/pescado';
+    ctx.Sync.fallo = () => 'Permiso denegado en "menu/stock/pescado". Revisa las reglas de Firebase.';
+    foco(casilla('pescado')); teclear(casilla('pescado'), '4'); pasarA(casilla('pescado'), null);
+    await respirar(); await respirar();
+    comprobar('si la nube lo rechaza, se dice el motivo y se conserva lo escrito',
+        [/^sin límite No se guardó\. Permiso denegado/.test(dice('pescado')), casilla('pescado').value, encendido('pescado')],
+        [true, '4', true]);
+    nube.prohibido = null;
+    corre(`guardarCasilla`)(casilla('pescado'));
+    await respirar();
+    comprobar('y al insistir, entra', [sacarDeNube('menu/stock/pescado').hay, dice('pescado')], [4, 'quedan 4 Guardado']);
+
+    /* ---- Los precios van por el mismo camino ---- */
+    const precio = async t => {
+        foco(campo('p1', 'precio')); teclear(campo('p1', 'precio'), t, editor);
+        pasarA(campo('p1', 'precio'), null, editor); await respirar();
+        return (sacarDeNube('menu/overrides/p1') || {}).precio;
+    };
+    comprobar('un precio con coma vale', await precio('4,25'), 4.25);
+    comprobar('y se ve con sus dos decimales', campo('p1', 'precio').value, '4.25');
+    const noPasan = [];
+    for (const t of ['0', '-2', 'abc', '', '0.00', '4.999', '1e3']) noPasan.push(await precio(t));
+    comprobar('cero, negativo o con letras no se guarda nunca', noPasan, noPasan.map(() => 4.25));
+    comprobar('y se dice por qué', /mayor que 0/.test(editor.querySelector('[data-fila="p1"]').querySelector('.plato-como').innerHTML), true);
+    comprobar('cada campo va a su sitio, no la lista entera',
+        p.propio.enviado.filter(e => /^menu\/overrides/.test(e.rama)).map(e => e.rama), ['menu/overrides/p1/precio']);
+
+    // La nube ya repitió todo lo guardado: desde aquí manda ella
+    corre(`Object.keys(escrito).forEach(k => { delete escrito[k]; }); localStorage.removeItem('menu_por_guardar')`);
+    foco(null);
 
     /* EL REPARTO DE LA RAMA 'menu'. Ahora llega todo por una conexión y
        cada aviso tiene que caer en su sitio, como cuando eran dos. */
-    corre(`aplicarMenuRemoto({ overrides: { p3: { agotado: true } },
+    corre(`Store.aplicarMenuRemoto({ overrides: { p3: { agotado: true } },
                                stock: { pollo: { hay: 2, puesto: Date.now() } } }, '/', false)`);
     comprobar('el menú entero reemplaza los dos',
         [corre(`Object.keys(Store.getOverrides())`), corre(`Object.keys(Store.getStock())`)],
         [['p3'], ['pollo']]);
 
-    corre(`aplicarMenuRemoto({ carne: { hay: 4, puesto: Date.now() }, pollo: null }, '/stock', true)`);
+    corre(`Store.aplicarMenuRemoto({ carne: { hay: 4, puesto: Date.now() }, pollo: null }, '/stock', true)`);
     comprobar('un retoque cambia solo lo que trae',
         corre(`Object.keys(Store.getStock()).sort()`), ['carne']);
 
-    corre(`aplicarMenuRemoto({ precio: 9 }, '/overrides/p1', false)`);
+    corre(`Store.aplicarMenuRemoto({ precio: 9 }, '/overrides/p1', false)`);
     comprobar('un agotado no toca el stock', corre(`Object.keys(Store.getStock())`), ['carne']);
     comprobar('ni a los otros platos', corre(`Object.keys(Store.getOverrides()).sort()`), ['p1', 'p3']);
 
-    corre(`aplicarMenuRemoto(null, '/stock', false)`);
+    corre(`Store.aplicarMenuRemoto(null, '/stock', false)`);
     comprobar('quitar todos los números llega bien',
         corre(`Object.keys(Store.getStock()).length`), 0);
     comprobar('y los agotados se quedan', corre(`Object.keys(Store.getOverrides()).sort()`), ['p1', 'p3']);
+}
+
+/**
+ * Lo que cambia el gerente sale en orden, se insiste hasta que entra y
+ * nada viejo lo pisa por el camino.
+ */
+async function probarQueLoGuardadoSeQuedaGuardado() {
+    console.log('\n--- Lo que se guarda en el panel no se pierde por el camino ---');
+    const enNube = k => (sacarDeNube('menu/stock/' + k) || {}).hay;
+
+    /* ---- 12 y enseguida 15, y el primero viaja más lento ---- */
+    nubeLimpia();
+    let g = celular('gerente');
+    let lento = true;
+    const enviar = g.ctx.Sync.enviar;
+    g.ctx.Sync.enviar = async (r, v, m) => {
+        if (lento) { lento = false; await new Promise(x => setTimeout(x, 40)); }
+        return enviar(r, v, m);
+    };
+    g.corre(`Store.setStock('pollo', 12)`);
+    g.corre(`Store.setStock('pollo', 14)`);
+    g.corre(`Store.setStock('pollo', 15)`);
+    comprobar('mientras viaja, lo dice', g.corre(`Store.comoVa('menu/stock/pollo').estado`), 'guardando');
+    // La nube todavía repite el primero
+    g.corre(`Store.aplicarStockRemoto({ hay: 12, puesto: Store.getStock().pollo.puesto - 5 }, '/pollo', false)`);
+    comprobar('el eco del primero no pisa al último', g.corre(`Store.getStock().pollo.hay`), 15);
+    await new Promise(x => setTimeout(x, 80));
+    comprobar('salen en orden, sin el de en medio que ya no hacía falta',
+        g.propio.enviado.filter(e => e.rama === 'menu/stock/pollo').map(e => e.valor.hay), [12, 15]);
+    comprobar('y queda el último', [enNube('pollo'), g.corre(`Store.comoVa('menu/stock/pollo').estado`)], [15, 'guardado']);
+
+    /* ---- Se cae el wifi ---- */
+    nubeLimpia();
+    ponerEnNube('menu/stock/costilla', { hay: 5, puesto: Date.now() - 60000 });
+    g = celular('gerente');
+    g.corre(`Store.aplicarStockRemoto(${JSON.stringify(sacarDeNube('menu/stock'))}, '/', false)`);
+    nube.caida = true;
+    g.ctx.Sync.fallo = () => 'Sin conexión con la nube';
+    comprobar('sin señal no sale a la primera', await g.corre(`Store.setStock('costilla', 30).salio`), false);
+    comprobar('y se dice, con el motivo', g.corre(`Store.comoVa('menu/stock/costilla')`),
+        { estado: 'reintentando', motivo: 'Sin conexión con la nube' });
+    // Vuelve el canal y la nube manda todo lo que tiene, que es lo de antes
+    g.corre(`Store.aplicarStockRemoto(${JSON.stringify(sacarDeNube('menu/stock'))}, '/', false)`);
+    comprobar('el número viejo no borra el que se acaba de escribir', g.corre(`Store.getStock().costilla.hay`), 30);
+    nube.caida = false;
+    g.corre(`Store.reintentarGuardar()`);
+    await respirar();
+    comprobar('al volver entra solo', [enNube('costilla'), g.corre(`Store.comoVa('menu/stock/costilla').estado`)], [30, 'guardado']);
+    g.corre(`Store.aplicarStockRemoto(${JSON.stringify(sacarDeNube('menu/stock'))}, '/', false)`);
+    comprobar('y ya no queda nada pendiente', g.corre(`localStorage.getItem('menu_por_guardar')`), '[]');
+    g.corre(`Store.aplicarStockRemoto({ hay: 2, puesto: Date.now() }, '/costilla', false)`);
+    comprobar('desde ahí manda la nube otra vez', g.corre(`Store.getStock().costilla.hay`), 2);
+
+    /* ---- Otro celular puso uno más nuevo mientras este no tenía señal ---- */
+    nube.caida = true;
+    await g.corre(`Store.setStock('costilla', 40).salio`);
+    nube.caida = false;
+    ponerEnNube('menu/stock/costilla', { hay: 7, puesto: Date.now() + 5000 });
+    g.corre(`Store.reintentarGuardar()`);
+    await respirar();
+    comprobar('un número viejo que esperaba señal no pisa a uno más nuevo',
+        [enNube('costilla'), g.corre(`Store.getStock().costilla.hay`), g.corre(`Store.comoVa('menu/stock/costilla')`)], [7, 7, null]);
+
+    /* ---- Se sale del panel sin que haya entrado ---- */
+    nube.caida = true;
+    await g.corre(`Store.setStock('carne', 9).salio`);
+    nube.caida = false;
+    const p = celular('parrilla');
+    p.corre(`localStorage.setItem('menu_por_guardar', ${JSON.stringify(g.corre(`localStorage.getItem('menu_por_guardar')`))})`);
+    p.corre(`Servicio.iniciar(() => {}, 'estacion')`);
+    await respirar(); await respirar();
+    comprobar('la pantalla a la que se va termina de mandarlo', enNube('carne'), 9);
+
+    const viejo = celular('gerente');
+    viejo.corre(`localStorage.setItem('menu_por_guardar', JSON.stringify([{ id: 'x', ruta: 'menu/stock/carne',
+        valor: { hay: 1, puesto: Date.now() - 5 * 3600000 }, cuando: Date.now() - 5 * 3600000, intentos: 3 }]))`);
+    viejo.corre(`Store.retomarGuardado(true)`);
+    await respirar();
+    comprobar('lo de hace cinco horas ya no se manda, y el panel lo dice',
+        [enNube('carne'), viejo.corre(`Store.comoVa('menu/stock/carne').estado`)], [9, 'error']);
+
+    /* ---- La nube dice que no: se vuelve a lo que hay de verdad ---- */
+    nube.prohibido = rama => rama === 'menu/stock/carne';
+    comprobar('si se rechaza, la respuesta es que no', await g.corre(`Store.setStock('carne', 77).salio`), false);
+    await respirar();
+    comprobar('la pantalla no se queda con un número que la nube no tiene',
+        [g.corre(`Store.getStock().carne.hay`), g.corre(`Store.comoVa('menu/stock/carne').estado`)], [9, 'error']);
+    comprobar('y no se insiste en lo que está prohibido',
+        JSON.parse(g.corre(`localStorage.getItem('menu_por_guardar')`)).filter(x => x.ruta === 'menu/stock/carne').length, 0);
+    nube.prohibido = null;
+
+    /* ---- Quitar todos se lleva por delante lo que esperaba ---- */
+    nube.caida = true;
+    await g.corre(`Store.setStock('pollo', 50).salio`);
+    await g.corre(`Store.quitarStock()`);
+    nube.caida = false;
+    g.corre(`Store.reintentarGuardar()`);
+    await respirar();
+    comprobar('quitar todos los números es lo último que se pidió, y es lo que queda',
+        [sacarDeNube('menu/stock'), g.corre(`Object.keys(Store.getStock()).length`)], [null, 0]);
+
+    // Un local sin nube guarda en su aparato, y ahí ya está guardado
+    g.ctx.Sync.activo = false;
+    g.corre(`Store.setStock('pollo', 3)`);
+    comprobar('sin nube también dice que quedó guardado',
+        [g.corre(`Store.comoVa('menu/stock/pollo').estado`), g.corre(`Store.getStock().pollo.hay`)], ['guardado', 3]);
 }
 
 /**
@@ -4845,7 +5096,7 @@ function probarMenestraCuantas() {
     comprobar('la tanda guarda la cuenta de la mesa, con las claves como las devuelve la nube',
         JSON.stringify(c.menestra), '{"frejol":2,"lenteja":1}');
     comprobar('los de la mesa no dicen cuál; el de llevar sí; el de patacones y la cola, ninguna',
-        c.items.filter(i => !i.automatico).map(i => i.menestra), [undefined, 'lenteja', undefined, undefined]);
+        juntos(corre, c.items).filter(i => !i.automatico).map(i => i.menestra), [undefined, 'lenteja', undefined, undefined]);
     const m = corre(`Servicio.menestraDeComanda(Servicio.getComandas()['${c.id}'])`);
     comprobar('en total, 2 de lenteja y 2 de frejol, sin faltar ni sobrar',
         [leer(m.partes), m.faltan, m.sobran], [['2 de lenteja', '2 de frejol'], 0, 0]);
@@ -4907,7 +5158,7 @@ async function probarCadaPlatoConLoSuyo() {
         pregunta.lineas.map(l => l.cantidad + ' ' + l.nombre + ': ' + l.lenteja))`);
     const lenteja  = (cual, n) => corre(`tocarLenteja(${JSON.stringify(cual)}, ${n})`);
     const responder = () => corre.esperando(`responderPregunta()`);
-    const platos = c => c.items.filter(i => !i.automatico)
+    const platos = c => juntos(corre, c.items).filter(i => !i.automatico)
         .map(i => `${i.cantidad} ${i.platoId}${i.llevar ? ' llevar' : ''}${i.cambio ? ' ' + i.cambio : ''}` +
                   `${i.sin && i.sin.length ? ' sin ' + i.sin.join(',') : ''}${i.menestra ? ' ' + i.menestra : ''}`);
     const tarrinas = c => (c.items.find(i => i.platoId === 't1') || { cantidad: 0 }).cantidad;
@@ -4946,6 +5197,7 @@ async function probarCadaPlatoConLoSuyo() {
     comprobar('A. así llega a la comanda: la de llevar con la suya',
         platos(a), ['1 p1', '1 p1 pat', '1 p1 llevar lenteja']);
     comprobar('A. y la de la mesa, en la cuenta de la tanda', cuenta(a), '{"frejol":1,"lenteja":0}');
+    comprobar('A. y cada carne tiene su propia fila', a.items.map(i => i.cantidad), [1, 1, 1, 1]);
     comprobar('A. la carne de la mesa no lleva campo de menestra; la de llevar sí',
         a.items.filter(i => !i.automatico).map(i => 'menestra' in i), [false, false, true]);
     const ma = corre(`Servicio.menestraDeComanda(Servicio.getComandas()['${a.id}'])`);
@@ -5126,17 +5378,18 @@ async function probarMenestraAlCorregir() {
     const { nodo, corre } = pantallaComanda();
 
     const filas = () => corre(`borrador.map(i => i.cantidad + ' ' + i.nombre + (i.llevar ? ' [llevar]' : '') +
-        (i.menestra ? ' [' + i.menestra + ']' : '') + (i.bloqueado ? ' [en marcha]' : ''))`);
+        (i.menestra ? ' [' + i.menestra + ']' : '') + (i.fijo ? ' [candado]' : '') + (i.bloqueado ? ' [en marcha]' : ''))`);
     const comanda = id => corre(`Servicio.getComandas()['${id}']`);
     const preguntado = () => corre(`pregunta && [].concat(
         pregunta.contadas ? ['mesa ' + pregunta.contadas.cantidad + ': ' + pregunta.contadas.lenteja] : [],
+        pregunta.nuevas ? ['nuevos ' + pregunta.nuevas.cantidad + ': ' + pregunta.nuevas.lenteja] : [],
         pregunta.lineas.map(l => l.cantidad + ' ' + l.nombre + ': ' + l.lenteja))`);
     const envejecer = id => corre(`(() => { const t = Servicio.getComandas();
-        t['${id}'].creado = Date.now() - 120000; localStorage.setItem('srv_comandas', JSON.stringify(t)); })()`);
+        t['${id}'].creado = Date.now() - 240000; localStorage.setItem('srv_comandas', JSON.stringify(t)); })()`);
     const cuenta = id => JSON.stringify(comanda(id).menestra || null);
     const tandas = () => corre(`Object.keys(Servicio.getComandas()).length`);
 
-    // Dentro del minuto se toca todo
+    // Dentro de los 3 minutos se toca todo
     corre(`verMesa(3)`);
     corre(`agregarAlBorrador(Store.findPlato('p5'), 2)`);
     await corre.esperando(`enviar()`);
@@ -5157,19 +5410,19 @@ async function probarMenestraAlCorregir() {
     await corre.esperando(`enviar()`);
     corre(`tocarLenteja('mesa', 1)`);
     await corre.esperando(`responderPregunta()`);
-    comprobar('en el minuto se puede cambiar la cuenta', cuenta(id), '{"frejol":0,"lenteja":2}');
+    comprobar('en ese rato se puede cambiar la cuenta', cuenta(id), '{"frejol":0,"lenteja":2}');
     comprobar('en la misma tanda, y sin partir la fila',
-        [tandas(), comanda(id).items.map(i => i.cantidad + ' ' + i.platoId)], [1, ['2 p5']]);
+        [tandas(), juntos(corre, comanda(id).items).map(i => i.cantidad + ' ' + i.platoId)], [1, ['2 p5']]);
 
     corre(`abrirEdicion('${id}')`);
     corre(`agregarAlBorrador(Store.findPlato('p1'), 1)`);
     await corre.esperando(`enviar()`);
-    comprobar('un plato más en el minuto entra en la cuenta, con lo de antes ya marcado',
+    comprobar('un plato más en ese rato entra en la cuenta, con lo de antes ya marcado',
         preguntado(), ['mesa 3: 2']);
     await corre.esperando(`responderPregunta()`);
     comprobar('y se guarda la cuenta nueva', cuenta(id), '{"frejol":1,"lenteja":2}');
 
-    // Pasar uno a llevar en el minuto: sale de la cuenta y dice la suya
+    // Pasar uno a llevar en ese rato: sale de la cuenta y dice la suya
     corre(`abrirEdicion('${id}')`);
     corre(`abrirMod(borrador[1].uid); borrador.find(i => i.uid === editando).llevar = true; cerrarMod()`);
     await corre.esperando(`enviar()`);
@@ -5178,21 +5431,25 @@ async function probarMenestraAlCorregir() {
     corre(`tocarLenteja('mesa', -1); tocarLenteja(0, 1)`);
     await corre.esperando(`responderPregunta()`);
     comprobar('la mesa con su cuenta y la carne con la suya',
-        [cuenta(id), comanda(id).items.filter(i => !i.automatico)
-            .map(i => i.platoId + (i.llevar ? ' llevar' : '') + ' ' + (i.menestra || '-'))],
-        ['{"frejol":1,"lenteja":1}', ['p5 -', 'p1 llevar lenteja']]);
+        [cuenta(id), juntos(corre, comanda(id).items).filter(i => !i.automatico)
+            .map(i => i.cantidad + ' ' + i.platoId + (i.llevar ? ' llevar' : '') + ' ' + (i.menestra || '-'))],
+        ['{"frejol":1,"lenteja":1}', ['2 p5 -', '1 p1 llevar lenteja']]);
 
-    /* Pasado el minuto, lo que está en marcha no se toca, ni su cuenta;
-       lo nuevo se pregunta solo y sale como tanda nueva con la suya. */
+    /* Pasados los 3 minutos, los platos van con candado. Lo nuevo se
+       pregunta solo y sale como tanda nueva con su cuenta: a quien agrega
+       un pollo no se le repasa la menestra de los que ya estaban. */
     envejecer(id);
     corre(`abrirEdicion('${id}')`);
-    comprobar('pasado el minuto, lo que está en marcha se ve como está', filas(),
-        ['2 Pollo Asado [en marcha]', '1 Carne Asada [llevar] [lenteja] [en marcha]']);
+    comprobar('pasados los 3 minutos, lo que está en marcha va con candado', filas(),
+        ['2 Pollo Asado [candado]', '1 Carne Asada [llevar] [lenteja] [candado]']);
     comprobar('y la del que se llevan se lee en su fila', /menestra de lenteja/.test(nodo('borrador').innerHTML), true);
+    comprobar('la de la mesa está a la vista, con su botón',
+        [/Menestra de la mesa/.test(nodo('borrador').innerHTML),
+         /1 de lenteja · 1 de frejol/.test(nodo('borrador').innerHTML)], [true, true]);
     corre(`agregarAlBorrador(Store.findPlato('p5'), 1)`);
     await corre.esperando(`enviar()`);
-    comprobar('un pollo más se cuenta solo, desde cero', preguntado(), ['mesa 1: 0']);
-    corre(`tocarLenteja('mesa', 1)`);
+    comprobar('un pollo más se cuenta solo, desde cero', preguntado(), ['nuevos 1: 0']);
+    corre(`tocarLenteja('nuevas', 1)`);
     await corre.esperando(`responderPregunta()`);
     comprobar('y sale como tanda nueva con su cuenta, sin tocar la de antes',
         corre(`Servicio.tandasDe({ mesa: 3 }).map(c => c.codigo.split(' ')[0] + ': ' + JSON.stringify(c.menestra))`),
@@ -5382,13 +5639,13 @@ async function probarMenestraEnLaNube() {
     const enNube = sacarDeNube('servicio/comandas/' + c.id);
     comprobar('sale a la nube: la cuenta en la tanda, y la del que se llevan en su plato',
         [JSON.stringify(enNube.menestra), enNube.items.filter(i => !i.automatico).map(i => i.menestra || '-')],
-        ['{"frejol":0,"lenteja":2}', ['-', 'frejol']]);
+        ['{"frejol":0,"lenteja":2}', ['-', '-', 'frejol']]);
     comprobar('en el mismo envío que crea la tanda',
         mesero.propio.enviado.filter(e => e.rama.indexOf('servicio/comandas') === 0).map(e => e.metodo), ['PUT']);
 
     const enCocina = cel => (cel || cocina).corre(`(() => {
         const c = Servicio.getComandas()['${c.id}'] || { items: [] };
-        return [JSON.stringify(c.menestra || null)].concat(c.items.filter(i => !i.automatico)
+        return [JSON.stringify(c.menestra || null)].concat(Servicio.agrupar(c.items).filter(i => !i.automatico)
             .map(i => i.cantidad + (i.llevar ? ' llevar ' : ' ') + (i.menestra || '-')));
     })()`);
     const esperado = ['{"frejol":0,"lenteja":2}', '2 -', '1 llevar frejol'];
@@ -5432,8 +5689,11 @@ async function probarMenestraEnLaNube() {
     const conCola = await corregir(pollos(3, true).replace(/]$/,
         `, { platoId: 'b3', nombre: 'Cola personal', precio: 0.5, cantidad: 1 }]`));
     comprobar('sin pasarla, la cuenta se queda como estaba',
-        ['items' in conCola.valor, 'menestra' in conCola.valor, JSON.stringify(mesero.corre(`Servicio.getComandas()['${c.id}'].menestra`))],
-        [true, false, '{"frejol":1,"lenteja":2}']);
+        ['menestra' in conCola.valor, JSON.stringify(mesero.corre(`Servicio.getComandas()['${c.id}'].menestra`))],
+        [false, '{"frejol":1,"lenteja":2}']);
+    comprobar('y de los platos solo viaja la fila de la cola',
+        Object.keys(conCola.valor).filter(k => /^items/.test(k) && conCola.valor[k].platoId).map(k => conCola.valor[k].platoId),
+        ['b3', 't1']);
     const sinMesa = await corregir(`[{ platoId: 'p5', nombre: 'Pollo Asado', precio: 3.5, cantidad: 1,
         llevar: true, menestra: 'frejol' }]`, null);
     comprobar('si ya no quedan platos de la mesa, la cuenta se borra', sinMesa.valor.menestra, null);
@@ -5506,7 +5766,7 @@ async function probarMenestraDelComensal() {
     await corre.esperando(`responderPregunta()`);
     const c = comandas()[0] || { items: [] };
     comprobar('los pollos salen enteros con su cuenta; la porción con la suya; la cola sin nada',
-        [c.items.map(i => i.cantidad + ' ' + i.platoId + ' ' + (i.menestra || '-')), JSON.stringify(c.menestra)],
+        [juntos(corre, c.items).map(i => i.cantidad + ' ' + i.platoId + ' ' + (i.menestra || '-')), JSON.stringify(c.menestra)],
         [['2 p5 -', '1 r2 lenteja', '2 b3 -'], '{"frejol":1,"lenteja":1}']);
     comprobar('sigue siendo del comensal', c.origen, 'cliente');
     comprobar('y se cobra lo que pidió', corre(`Servicio.cuentaDe({ mesa: 4 }).total`), 9);
@@ -6636,6 +6896,8 @@ function celularConReglas(rol, reloj, motor) {
         cel.propio.enviado.push({ metodo, rama: ruta, valor, ok: r.ok, motivo: r.motivo });
         return r;
     };
+    // Las correcciones van firmadas, y la regla mira que la firma sea la de la cuenta
+    if (auth) S.uidSesion = () => auth.uid;
     if (rol === 'cliente') {
         S.haySesion = () => false;
         S.rolSesion = () => null;
@@ -6969,6 +7231,617 @@ async function probarCartaDelComensal() {
     comprobar('y si pasa de eso, ofrece llamar al mesero', /llama al mesero/.test(nodo('order-status-text').textContent), true);
 }
 
+/* ============================================================
+   CORREGIR UNA TANDA: HASTA CUÁNDO, QUÉ Y QUIÉN
+
+   Tres minutos para cambiarlo todo. Después, todo solo si la tanda va
+   de quinta para atrás en la cola del parrillero; si no, únicamente los
+   acompañantes. La pantalla esconde los botones, pero quien decide es la
+   nube: aquí se le pregunta a ella, como si el cambio llegara por fuera
+   de la página. A cada pregunta de estas también contestó igual el motor
+   de Firebase (el emulador oficial).
+   ============================================================ */
+
+const LA_HORA = { '.sv': 'timestamp' };
+
+const filaDe = (uid, platoId, mas) => Object.assign({
+    uid, platoId, nombre: platoId, precio: 4, cantidad: 1, estacion: 'asador',
+    cambio: '', termino: '', llevar: false, nota: '' }, mas);
+
+const filasDe = (cuantas, platoId, letra) =>
+    Array.from({ length: cuantas }, (_, i) => filaDe((letra || 'a') + i, platoId));
+
+/** Las cinco mesas del ejemplo del dueño, y una sexta. `min` es hace cuánto se mandaron. */
+function lasSeisMesas(ahora) {
+    const tanda = (id, mesa, items, min) => ({
+        id, mesa, sesion: 's' + mesa, tanda: 0, items, creado: ahora - min * 60000, enviado: ahora - min * 60000,
+        estado: 'nuevo', sacado: false, parrilla: true, codigo: 'M' + mesa });
+    return {
+        k3: tanda('k3', 3, filasDe(3, 'p2').concat(filasDe(2, 'p5', 'b')), 20),
+        k2: tanda('k2', 2, filasDe(2, 'p5'), 19),
+        k5: tanda('k5', 5, filasDe(5, 'p1'), 18),
+        k8: tanda('k8', 8, filasDe(1, 'p5'), 17),
+        k1: tanda('k1', 1, filasDe(3, 'p2'), 16),
+        k6: tanda('k6', 6, filasDe(2, 'p2'), 15)
+    };
+}
+
+function probarLimitesEnUnSoloSitio() {
+    console.log('\n--- Los minutos y las posiciones protegidas, escritos una sola vez ---');
+    const L = require('./poner-limites.js');
+    const reglas = JSON.parse(fuente('firebase-rules.json')).rules;
+    comprobar('las reglas llevan los mismos números que menu-data.js (si no: node scripts/poner-limites.js)',
+        L.desajustes(reglas, L.leerDatos()), []);
+    comprobar('y si alguien cambia uno sin pasarlo a las reglas, se nota',
+        [L.desajustes(reglas, Object.assign(L.leerDatos(), { minutos: 5 })).length > 0,
+         L.desajustes(reglas, Object.assign(L.leerDatos(), { protegidas: 3 })).length > 0], [true, true]);
+
+    const { corre } = celular('mesero');
+    comprobar('los dos se leen de menu-data.js', corre(`[RESTAURANTE.minutosCambioTotal, RESTAURANTE.colaProtegida]`), [3, 4]);
+
+    /* La nube no lee el menú: sabe qué se cocina por la primera letra del
+       identificador. Un plato con la letra cambiada se podría quitar de
+       la parrilla a media asada, o dejaría trabada una bebida. */
+    comprobar('lo que se puede tocar siempre es lo mismo para la pantalla y para la nube, plato por plato',
+        corre(`MENU.flatMap(c => c.platos).filter(p => Servicio.editableSiempre(p.id) !== /^[brtx]/.test(p.id)).map(p => p.id)`), []);
+    comprobar('y también lo que se vende de la tienda', corre(`Servicio.editableSiempre('x_pilsener')`), true);
+}
+
+function probarReglasDeCorregir() {
+    console.log('\n--- Corregir una tanda: lo que contesta la nube, venga de donde venga ---');
+    const motor = Reglas.crear(JSON.parse(fuente('firebase-rules.json')).rules);
+    const A = cuentasDelEquipo();
+    const T = A_LAS_7;
+    let base = { servicio: { comandas: lasSeisMesas(T) } };
+    const DELANTE = ['k3', 'k2', 'k5', 'k8'];
+    const pollos = n => filasDe(n, 'p5');
+
+    let veces = 0;
+    /** Un cambio con su apunte, como lo manda la comanda. `delante`: las cuatro que dice tener por delante. */
+    const corregir = (id, cambios, delante, rol, ahora) => {
+        const quien = rol || 'mesero', e = 'e' + (++veces);
+        return motor.escribir(base, { ruta: 'servicio/comandas/' + id, metodo: 'PATCH', auth: A[quien], ahora: ahora || T,
+            valor: Object.assign({}, cambios, { edicion: e, ['ediciones/' + e]: Object.assign(
+                { cuando: LA_HORA, quien: A[quien].uid, cambios: [{ antes: 'Chuleta', ahora: 'Pollo Asado', donde: 'asador' }] },
+                delante ? { delante: Object.fromEntries(delante.map((d, i) => ['abcdefghi'[i], d])) } : {}) }) }).ok;
+    };
+    /** Un retoque tal cual, sin apunte. */
+    const retocar = (id, cambios, rol) =>
+        motor.escribir(base, { ruta: 'servicio/comandas/' + id, valor: cambios, metodo: 'PATCH', auth: rol ? A[rol] : A.mesero, ahora: T }).ok;
+
+    // La quinta de la cola
+    comprobar('en la posición 5 cambian las chuletas por pollos el mesero, el asador y el gerente',
+        ['mesero', 'parrilla', 'gerente'].map(q => corregir('k1', { items: pollos(3) }, DELANTE, q)), [true, true, true]);
+    comprobar('la cocina, el que sirve y una cuenta de fuera, no',
+        ['cocina', 'servir', 'extrano'].map(q => corregir('k1', { items: pollos(3) }, DELANTE, q)), [false, false, false]);
+    comprobar('hay que decir qué cuatro van delante: ni ninguna, ni tres, ni en desorden',
+        [corregir('k1', { items: pollos(3) }), corregir('k1', { items: pollos(3) }, DELANTE.slice(0, 3)),
+         corregir('k1', { items: pollos(3) }, ['k2', 'k3', 'k5', 'k8'])], [false, false, false]);
+    comprobar('la cuarta no pasa por quinta repitiendo una, poniendo delante a una de atrás ni inventándola',
+        [corregir('k8', { items: filasDe(1, 'p2') }, ['k3', 'k2', 'k5', 'k5']),
+         corregir('k8', { items: filasDe(1, 'p2') }, ['k3', 'k2', 'k5', 'k1']),
+         corregir('k8', { items: filasDe(1, 'p2') }, ['k3', 'k2', 'k5', 'nada'])], [false, false, false]);
+
+    // La primera: la proteína, por ningún lado
+    const PROTEINA = {
+        'el plato': { 'items/0/platoId': 'p5' }, 'su nombre': { 'items/0/nombre': 'Pollo Asado' },
+        'cuántos son': { 'items/0/cantidad': 3 }, 'el término': { 'items/0/termino': 'jugosa' },
+        'las carnes del mixto': { 'items/0/elegidas': ['p1', 'p5'] }, 'quitar un plato': { 'items/0': null },
+        'quitarlos todos': { items: null }, 'la fila entera': { 'items/0': filaDe('a0', 'p5') },
+        'volverla una cola': { 'items/0': filaDe('a0', 'b3') }, 'agregar otra chuleta': { 'items/5': filaDe('z', 'p2') },
+        'la lista entera': { items: pollos(3) }
+    };
+    comprobar('en la posición 1 la proteína no se toca de ninguna forma',
+        Object.keys(PROTEINA).filter(k => corregir('k3', PROTEINA[k]) || corregir('k3', PROTEINA[k], DELANTE)), []);
+    comprobar('ni con la cuenta del gerente',
+        Object.keys(PROTEINA).filter(k => corregir('k3', PROTEINA[k], null, 'gerente')), []);
+    comprobar('ni volviendo a escribir la comanda entera, o la rama',
+        [motor.escribir(base, { ruta: 'servicio/comandas/k3', valor: Object.assign({}, base.servicio.comandas.k3, { items: pollos(3) }), metodo: 'PUT', auth: A.gerente, ahora: T }).ok,
+         motor.escribir(base, { ruta: 'servicio/comandas', valor: { k3: Object.assign({}, base.servicio.comandas.k3, { items: pollos(3) }) }, metodo: 'PATCH', auth: A.gerente, ahora: T }).ok], [false, false]);
+    comprobar('ni moviendo la hora en que se envió, ni diciendo que no va a la parrilla',
+        [retocar('k3', { enviado: T }), retocar('k3', { enviado: LA_HORA }, 'gerente'), retocar('k3', { parrilla: false })], [false, false, false]);
+
+    // Los acompañantes, sí
+    comprobar('los acompañantes sí: otra menestra, sin ensalada, solo patacones, la cuenta de la mesa',
+        [corregir('k3', { 'items/0/menestra': 'frejol', 'items/0/uid': 'a0' }),
+         corregir('k3', { 'items/1/sin': ['ensalada'], 'items/1/uid': 'a1' }),
+         corregir('k3', { 'items/1/cambio': 'pat', 'items/1/sin': null, 'items/1/menestra': null, 'items/1/uid': 'a1' }),
+         corregir('k3', { menestra: { frejol: 3, lenteja: 0 } })], [true, true, true, true]);
+    comprobar('si esa fila ya es de otro plato, no: se corrigió mientras tanto',
+        corregir('k3', { 'items/1/sin': ['arroz'], 'items/1/uid': 'otro' }), false);
+    comprobar('una bebida se agrega sin apuntar nada', retocar('k3', { 'items/5': filaDe('z', 'b3', { estacion: 'barra' }) }), true);
+    comprobar('un acompañante que cambia sin dejar constancia no entra, ni firmado por otro, ni con otra hora',
+        [retocar('k3', { 'items/0/menestra': 'frejol' }),
+         retocar('k3', { 'items/0/menestra': 'frejol', edicion: 'x', 'ediciones/x': { cuando: LA_HORA, quien: A.parrilla.uid, cambios: [{ antes: 'a', ahora: 'b', donde: 'asador' }] } }),
+         retocar('k3', { 'items/0/menestra': 'frejol', edicion: 'x', 'ediciones/x': { cuando: T - 1e6, quien: A.mesero.uid, cambios: [{ antes: 'a', ahora: 'b', donde: 'asador' }] } })],
+        [false, false, false]);
+
+    // ANULAR, sacar y entregar: como siempre
+    const anula = { estado: 'anulado', anulado: T, motivo: 'mal tomado' };
+    comprobar('anular sigue igual: el gerente, el mesero y el asador sí; la cocina, el que sirve y uno de fuera no',
+        ['gerente', 'mesero', 'parrilla', 'cocina', 'servir', 'extrano'].map(q => retocar('k3', anula, q)), [true, true, true, false, false, false]);
+    comprobar('entregar es de la cocina, y «Ya lo saqué» del asador',
+        [retocar('k3', { estado: 'entregado', entregado: T }, 'cocina'), retocar('k3', { sacado: true }, 'parrilla'), retocar('k3', { sacado: true }, 'mesero')],
+        [true, true, false]);
+
+    // Sale la primera y todas suben un puesto
+    base.servicio.comandas.k3.sacado = true;
+    comprobar('sale la mesa 3 y la mesa 1 queda de cuarta: con la cola que veía antes, ya no entra',
+        corregir('k1', { items: pollos(3) }, DELANTE), false);
+    comprobar('pero sus acompañantes sí', corregir('k1', { 'items/0/sin': ['ensalada'], 'items/0/uid': 'a0' }), true);
+    comprobar('y la mesa 6, que ahora es la quinta, se cambia entera', corregir('k6', { items: pollos(2) }, ['k2', 'k5', 'k8', 'k1']), true);
+    comprobar('la que ya salió no cambia ni los acompañantes; una cola sí',
+        [corregir('k3', { 'items/0/menestra': 'frejol', 'items/0/uid': 'a0' }), retocar('k3', { 'items/5': filaDe('z', 'b3') })], [false, true]);
+    base.servicio.comandas.k3.estado = 'entregado';
+    comprobar('entregada, lo mismo', [corregir('k3', { 'items/0/sin': ['arroz'], 'items/0/uid': 'a0' }), retocar('k3', { 'items/5': filaDe('z', 'b3') })], [false, true]);
+    base.servicio.comandas.k3.estado = 'anulado';
+    comprobar('anulada, nada', [corregir('k3', { 'items/0/sin': ['arroz'], 'items/0/uid': 'a0' }), retocar('k3', { 'items/5': filaDe('z', 'b3') })], [false, false]);
+
+    // Los tres minutos, con el reloj de la nube
+    base = { servicio: { comandas: lasSeisMesas(T) } };
+    comprobar('a los 2:59 se cambia todo, esté donde esté; a los 3:01 ya no',
+        [corregir('k3', { items: pollos(3) }, null, null, T - 20 * 60000 + 179000), corregir('k3', { items: pollos(3) }, null, null, T - 20 * 60000 + 181000)], [true, false]);
+    comprobar('la hora que cuenta es la de envío, no la que diga el celular',
+        (base.servicio.comandas.k8.creado = T, corregir('k8', { items: filasDe(1, 'p2') })), false);
+
+    const nueva = (enviado, mas) => Object.assign({}, lasSeisMesas(T).k1, { id: 'kz', enviado }, mas);
+    const manda = (id, v, rol) => motor.escribir(base, { ruta: 'servicio/comandas/' + id, valor: v, metodo: 'PUT', auth: A[rol || 'mesero'], ahora: T }).ok;
+    const vieja = nueva(LA_HORA); delete vieja.enviado; delete vieja.parrilla;
+    comprobar('la hora de envío la pone la nube: con otra, el pedido no entra',
+        [manda('kz', nueva(LA_HORA)), manda('kz', nueva(T + 9e6)), manda('kz', nueva(T - 9e6))], [true, false, false]);
+    comprobar('un celular con la página de antes sigue pudiendo pedir', manda('kz', vieja), true);
+    comprobar('y ese pedido se corrige en sus acompañantes, no en su proteína', (() => {
+        base.servicio.comandas.kv = Object.assign({}, vieja, { id: 'kv' });
+        return [corregir('kv', { 'items/0/sin': ['arroz'], 'items/0/uid': 'a0' }), corregir('kv', { items: pollos(3) })];
+    })(), [true, false]);
+
+    // El reloj con el que cada celular se pone en hora
+    comprobar('cada cuenta pregunta la hora en su propio renglón, y nadie de fuera',
+        [['mesero', 'mesero'], ['mesero', 'cocina'], ['extrano', 'extrano']].map(([q, de]) =>
+            motor.escribir({}, { ruta: 'reloj/' + A[de].uid, valor: LA_HORA, metodo: 'PUT', auth: A[q], ahora: T }).ok), [true, false, false]);
+}
+
+/* ---- El ejemplo de las cinco mesas, de celular a celular ---- */
+
+async function probarLasCincoMesas() {
+    console.log('\n--- El ejemplo de las cinco mesas: sale la 3 y la 1 se bloquea ---');
+    nubeLimpia();
+    const motor = Reglas.crear(JSON.parse(fuente('firebase-rules.json')).rules);
+    const reloj = relojDelLocal();
+    const mesero = celularConReglas('mesero', reloj, motor);
+    const asador = celularConReglas('parrilla', reloj, motor);
+    const pasa = ms => { reloj.reloj.ahora += ms; };
+    /** Lo que la nube le empuja a cada pantalla. */
+    const llega = (...cs) => cs.forEach(c =>
+        c.eco('/', Reglas.comoLaDevuelve(sacarDeNube('servicio/comandas')), false));
+
+    [mesero, asador].forEach(c => c.corre(`Servicio.iniciar(() => {})`));
+    const ids = {};
+    for (const [mesa, platos] of [[3, [['p2', 3], ['p5', 2]]], [2, [['p5', 2]]], [5, [['p1', 5]]], [8, [['p5', 1]]], [1, [['p2', 3]]], [6, [['p3', 1]]]]) {
+        const c = mesero.corre(`Servicio.enviarComanda({ mesa: ${mesa}, origen: 'mesero', menestra: null, items: ${JSON.stringify(platos)}
+            .map(([id, n]) => ({ ...Store.findPlato(id), platoId: id, cantidad: n })) })`);
+        ids[mesa] = c.id;
+        pasa(1000);
+        await respirar();
+    }
+    llega(mesero, asador);
+    // Las cuentas se preguntan cada tantos segundos: aquí se le dejan puestas al asador
+    asador.corre(`localStorage.setItem('srv_sesiones', ${JSON.stringify(JSON.stringify(sacarDeNube('servicio/sesiones')))})`);
+    const permiso = (cel, mesa) => cel.corre(`Servicio.permisoDeEdicion(Servicio.getComandas()['${ids[mesa]}']).motivo`);
+    const todos = cel => [3, 2, 5, 8, 1, 6].map(m => permiso(cel, m).replace(/quedan .*/, 'quedan minutos'));
+
+    comprobar('recién mandadas, todas se cambian enteras', todos(mesero), Array(6).fill('Editable completo – quedan minutos'));
+    pasa(4 * 60000);
+    const TRAS = ['Solo acompañantes – en preparación', 'Solo acompañantes – en preparación', 'Solo acompañantes – en preparación',
+                  'Solo acompañantes – en preparación', 'Editable completo – posición 5 en cola', 'Editable completo – posición 6 en cola'];
+    comprobar('a los cuatro minutos: las cuatro primeras, solo acompañantes; de la quinta en adelante, todo', todos(mesero), TRAS);
+    comprobar('el asador ve lo mismo', todos(asador), TRAS);
+
+    const cambia = (cel, mesa, de, a) => cel.corre(`(async () => {
+        const c = Servicio.getComandas()['${ids[mesa]}'];
+        let puesto = false;
+        const items = c.items.map(it => (!puesto && it.platoId === '${de}' && (puesto = true))
+            ? { ...it, platoId: '${a}', nombre: Store.findPlato('${a}').nombre, precio: Store.findPlato('${a}').precio } : it);
+        const r = await Servicio.corregirComanda('${ids[mesa]}', items);
+        return { ok: r.ok, motivo: r.motivo || '' };
+    })()`);
+    const platos = mesa => Object.values(sacarDeNube(`servicio/comandas/${ids[mesa]}/items`)).map(i => i.platoId).sort().join(' ');
+
+    comprobar('mesa 1, de quinta: una chuleta pasa a pollo', [(await cambia(mesero, 1, 'p2', 'p5')).ok, platos(1)], [true, 'p2 p2 p5']);
+    comprobar('mesa 8, de cuarta: el pollo no pasa a chuleta, y dice por qué',
+        [await cambia(mesero, 8, 'p5', 'p2'), platos(8)],
+        [{ ok: false, motivo: 'Ya va en la posición 4 de la cola y el parrillero la está preparando: la proteína no se cambia, solo los acompañantes.' }, 'p5']);
+    comprobar('y no salió nada hacia la nube', mesero.propio.enviado.filter(e => e.rama.endsWith(ids[8]) && e.metodo === 'PATCH').length, 0);
+    llega(mesero, asador);
+
+    // El asador saca la mesa 3
+    asador.corre(`Servicio.marcarSacado('${ids[3]}', true)`);
+    await respirar();
+
+    /* LA CARRERA. Al mesero todavía no le llega que salió una: en su
+       pantalla la mesa 1 sigue de quinta. Lo que vale es la cola de la
+       nube en el momento de guardar. */
+    comprobar('en la pantalla del mesero la mesa 1 todavía dice quinta', permiso(mesero, 1), 'Editable completo – posición 5 en cola');
+    const carrera = await cambia(mesero, 1, 'p2', 'p1');
+    comprobar('pero al guardar la nube ya la ve de cuarta y no lo deja', [carrera.ok, /posición 4/.test(carrera.motivo), platos(1)], [false, true, 'p2 p2 p5']);
+    comprobar('y con eso su pantalla se puso al día sola', permiso(mesero, 1), 'Solo acompañantes – en preparación');
+    llega(mesero, asador);
+    comprobar('todas subieron un puesto: la mesa 6 es ahora la quinta', permiso(mesero, 6), 'Editable completo – posición 5 en cola');
+    comprobar('la que salió ya no se cambia', permiso(mesero, 3), 'Solo bebidas y porciones – ya salió de la parrilla');
+
+    // En la cuarta, el acompañante sí
+    const sinArroz = await mesero.corre(`(async () => {
+        const c = Servicio.getComandas()['${ids[1]}'];
+        const r = await Servicio.corregirComanda('${ids[1]}', c.items.map((it, i) => i ? it : { ...it, sin: ['arroz'] }));
+        return [r.ok, r.cambio];
+    })()`);
+    comprobar('en la cuarta, sin arroz sí', [sinArroz, platos(1)], [[true, true], 'p2 p2 p5']);
+    llega(mesero, asador);
+
+    // Lo que el asador lee
+    const lee = (cel, mesa, quien) => cel.corre(`Servicio.edicionesDe(Servicio.getComandas()['${ids[mesa]}'], '${quien || 'asador'}').map(e => e.cambios.map(x => x.texto).join(' · '))`);
+    comprobar('el asador lee qué cambió, en orden', lee(asador, 1), ['Chuleta → Pollo Asado', 'Pollo Asado: completo → sin arroz']);
+    comprobar('en las que nadie tocó, nada', [lee(asador, 2), lee(asador, 6)], [[], []]);
+    const otro = celularConReglas('parrilla', reloj, motor);
+    otro.corre(`Servicio.iniciar(() => {})`); llega(otro);
+    comprobar('y otro celular que acaba de abrir la pantalla lo lee igual: está en la nube', lee(otro, 1), lee(asador, 1));
+
+    // Dentro de los tres minutos no se marca
+    const tarde = mesero.corre(`Servicio.enviarComanda({ mesa: 9, origen: 'mesero', menestra: null, items: [{ ...Store.findPlato('p2'), platoId: 'p2', cantidad: 1 }] })`);
+    ids[9] = tarde.id; await respirar(); pasa(2 * 60000);
+    comprobar('un cambio a los dos minutos entra y NO lleva etiqueta',
+        [(await cambia(mesero, 9, 'p2', 'p5')).ok, (llega(asador), lee(asador, 9)), Object.keys(sacarDeNube(`servicio/comandas/${ids[9]}/ediciones`)).length], [true, [], 1]);
+
+    // Anular una: también hace subir a las demás
+    mesero.corre(`Servicio.anularComanda('${ids[2]}', 'mal tomado')`); await respirar(); llega(mesero, asador);
+    comprobar('al anular la mesa 2, la 6 sube a la cuarta y se bloquea', [sacarDeNube(`servicio/comandas/${ids[2]}/estado`), permiso(mesero, 6)],
+        ['anulado', 'Solo acompañantes – en preparación']);
+}
+
+/* ---- Lo que pasa con el wifi del local ---- */
+
+async function probarCorregirConMalaRed() {
+    console.log('\n--- Un cambio de platos espera el sí de la nube ---');
+    const motor = Reglas.crear(JSON.parse(fuente('firebase-rules.json')).rules);
+    const arma = async () => {
+        nubeLimpia();
+        const reloj = relojDelLocal();
+        const m = celularConReglas('mesero', reloj, motor);
+        m.corre(`Servicio.iniciar(() => {})`);
+        const id = m.corre(`Servicio.enviarComanda({ mesa: 3, origen: 'mesero', menestra: null, items: [{ ...Store.findPlato('p2'), platoId: 'p2', cantidad: 1 }] }).id`);
+        await respirar();
+        const aPollo = () => m.corre(`Servicio.corregirComanda('${id}', Servicio.getComandas()['${id}'].items.map(it => ({ ...it, platoId: 'p5', nombre: 'Pollo Asado', precio: 3.5 }))).then(r => ({ ok: r.ok, motivo: r.motivo || '' }))`);
+        return { m, id, aPollo, enNube: () => Object.values(sacarDeNube(`servicio/comandas/${id}/items`)).map(i => i.platoId),
+                 aqui: () => m.corre(`Servicio.getComandas()['${id}'].items.map(i => i.platoId)`) };
+    };
+
+    let x = await arma();
+    nube.caida = true;
+    comprobar('sin conexión no se da por hecho: lo dice, y aquí tampoco cambia',
+        [await x.aPollo(), x.aqui()], [{ ok: false, motivo: 'Sin conexión: el cambio NO se guardó. Sigue aquí para volver a intentarlo.' }, ['p2']]);
+    nube.caida = false;
+    comprobar('ni se manda después por su cuenta, cuando la carne ya estaría asada', (await respirar(), x.enNube()), ['p2']);
+    comprobar('al volver a tocar Guardar, entra', [(await x.aPollo()).ok, x.enNube(), x.aqui()], [true, ['p5'], ['p5']]);
+
+    // Entró, pero la respuesta se perdió por el camino
+    x = await arma();
+    const enviar = x.m.ctx.Sync.enviar;
+    x.m.ctx.Sync.enviar = async (...a) => { await enviar(...a); return { ok: false, status: 0 }; };
+    comprobar('si entró y lo que se perdió fue la respuesta, lo reconoce y no lo apunta dos veces',
+        [(await x.aPollo()).ok, x.enNube(), Object.keys(sacarDeNube(`servicio/comandas/${x.id}/ediciones`)).length], [true, ['p5'], 1]);
+}
+
+/* ---- La tarjeta del parrillero ---- */
+
+function probarEtiquetaEditado() {
+    console.log('\n--- EDITADO: la tarjeta del parrillero dice qué cambió ---');
+    const hace = min => Date.now() - min * 60000;
+    const comanda = (ediciones, mas) => JSON.stringify(Object.assign({
+        id: 'x1', sesion: 's1', mesa: 1, tanda: 0, creado: hace(20), enviado: hace(20), parrilla: true, estado: 'nuevo', sacado: false,
+        codigo: 'M1 · 2CH 1PO', items: [
+            Object.assign(filaDe('a', 'p2'), { nombre: 'Chuleta' }), Object.assign(filaDe('b', 'p2'), { nombre: 'Chuleta' }),
+            Object.assign(filaDe('c', 'p5'), { nombre: 'Pollo Asado' })], ediciones }, mas));
+    const A_POLLO = { antes: 'Chuleta', ahora: 'Pollo Asado', donde: 'asador', uid: 'c' };
+    const pinta = (cual, c) => pantallaEstacion(cual).corre(`tarjeta(${c}, 1)`).replace(/<!--[\s\S]*?-->/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
+
+    let html = pinta('asador', comanda({ e1: { cuando: hace(5), quien: 'u', cambios: [A_POLLO] } }));
+    comprobar('sale EDITADO con la hora y el antes → ahora, arriba y en el plato',
+        [/EDITADO \d/.test(html), (html.match(/Chuleta → Pollo Asado/g) || []).length], [true, 2]);
+    html = pinta('asador', comanda({ e1: { cuando: hace(18), quien: 'u', cambios: [A_POLLO] } }));
+    comprobar('un cambio a los dos minutos no la enciende', /EDITADO/i.test(html), false);
+    html = pinta('asador', comanda(undefined));
+    comprobar('y sin cambios no hay etiqueta', /EDITADO/i.test(html), false);
+
+    const cola = { e1: { cuando: hace(5), quien: 'u', cambios: [{ antes: '', ahora: 'Cola personal', donde: 'barra', uid: 'z' }] } };
+    comprobar('una cola que se agrega no molesta a nadie en la cocina ni en la parrilla',
+        ['asador', 'cocina'].map(q => /EDITADO/i.test(pinta(q, comanda(cola)))), [false, false]);
+    const deCocina = { e1: { cuando: hace(5), quien: 'u', cambios: [{ antes: 'Camarón Apanado', ahora: 'Camarón al Ajillo', donde: 'cocina', uid: 'q' }] } };
+    comprobar('un cambio de la cocina lo lee la cocina, no el parrillero',
+        ['asador', 'cocina'].map(q => /EDITADO/i.test(pinta(q, comanda(deCocina)))), [false, true]);
+
+    /* Los nombres los escribe el gerente en su panel y viajan por la nube:
+       la tarjeta los enseña, no los ejecuta. */
+    const malo = pantallaEstacion('asador').corre(`tarjeta(${comanda({ e1: { cuando: hace(5), quien: 'u', cambios: [{ antes: '<img src=x onerror=alert(1)>', ahora: 'Pollo', donde: 'asador', uid: 'c' }] } })}, 1)`);
+    comprobar('lo que venga escrito no se ejecuta', /<img src=x/.test(malo), false);
+}
+
+/* ---- El bloqueo mientras el mesero está escribiendo ---- */
+
+async function probarBloqueoEnVivo() {
+    console.log('\n--- La tanda se bloquea sola mientras el mesero la corrige ---');
+    const hace = min => Date.now() - min * 60000;
+    const arma = () => {
+        const p = pantallaComanda();
+        const comandas = lasSeisMesas(Date.now());
+        const nombres = { p1: 'Carne Asada', p2: 'Chuleta', p5: 'Pollo Asado' };
+        Object.values(comandas).forEach(c => c.items.forEach(it => { it.nombre = nombres[it.platoId]; }));
+        const sesiones = {};
+        Object.values(comandas).forEach(c => { sesiones[c.sesion] = { id: c.sesion, mesa: c.mesa, nombre: '', abierta: true, creado: hace(20) }; });
+        p.corre(`localStorage.setItem('srv_comandas', ${JSON.stringify(JSON.stringify(comandas))});
+                 localStorage.setItem('srv_sesiones', ${JSON.stringify(JSON.stringify(sesiones))});
+                 abrirCuenta({ mesa: 1 }); abrirEdicion('k1');`);
+        p.nodo('vista-mesa').hidden = false;
+        /** Cambia algo de una comanda, como si llegara de la nube, y la pantalla lo mira. */
+        p.llega = (id, campos) => p.corre(`(() => { const t = JSON.parse(localStorage.getItem('srv_comandas'));
+            Object.assign(t['${id}'], ${JSON.stringify(campos)}); localStorage.setItem('srv_comandas', JSON.stringify(t)); vigilarEdicion(); })()`);
+        p.escrito = () => p.corre(`borrador.map(it => it.cantidad + ' ' + it.nombre + (it.sin.length ? ' sin ' + it.sin.join('/') : '') + (it.fijo ? ' [fijo]' : ''))`);
+        return p;
+    };
+
+    let p = arma();
+    comprobar('de quinta se abre entera', [p.corre('editandoTanda.modo'), p.escrito()], ['todo', ['3 Chuleta']]);
+    // Quita una chuleta, pone un pollo y una cola
+    p.corre(`cambiarCantidad(borrador[0].uid, -1);
+             agregarAlBorrador(Store.findPlato('p5'), 1); agregarAlBorrador(Store.findPlato('b3'), 1);`);
+    comprobar('lo escrito', p.escrito(), ['2 Chuleta', '1 Pollo Asado', '1 Cola personal']);
+
+    p.llega('k3', { sacado: true });
+    comprobar('sale la mesa 3: esta pasa a la cuarta y se bloquea en el momento', p.corre('editandoTanda.modo'), 'acompanantes');
+    comprobar('las chuletas vuelven a ser tres, con candado, y la cola sigue ahí', p.escrito(), ['3 Chuleta [fijo]', '1 Cola personal']);
+    comprobar('y se explica: por qué, y qué se quitó',
+        [/posición 4/.test(p.corre('editandoTanda.aviso')), /vuelven a como estaban/.test(p.corre('editandoTanda.aviso')), /Se quitó 1 Pollo Asado/.test(p.corre('editandoTanda.aviso'))], [true, true, true]);
+
+    // Los acompañantes que ya había cambiado no se pierden
+    p = arma();
+    p.corre(`borrador[0].sin = ['arroz']; pintarBorrador();`);
+    p.llega('k3', { sacado: true });
+    comprobar('un "sin arroz" escrito antes del bloqueo se conserva', p.escrito(), ['3 Chuleta sin arroz [fijo]']);
+
+    // Un pollo que se SUMA, sin quitar nada, sale como tanda nueva
+    p = arma();
+    p.corre(`agregarAlBorrador(Store.findPlato('p5'), 1);`);
+    p.llega('k3', { sacado: true });
+    comprobar('un pollo agregado de más sigue en pie, y sale aparte',
+        [p.escrito(), p.corre(`borrador.map(vaAparte)`)], [['3 Chuleta [fijo]', '1 Pollo Asado'], [false, true]]);
+
+    // El asador la saca, o la anulan
+    p = arma();
+    p.llega('k1', { sacado: true });
+    comprobar('si el parrillero ya la sacó, solo queda la bebida', [p.corre('editandoTanda.modo'), p.corre('borrador.every(it => it.bloqueado)')], ['agregados', true]);
+    p.llega('k1', { estado: 'anulado' });
+    comprobar('y si la anulan, la corrección se cierra', p.corre('editandoTanda'), null);
+
+    // Otro celular la corrigió primero
+    p = arma();
+    p.corre(`cambiarCantidad(borrador[0].uid, -1)`);
+    p.llega('k1', { items: filasDe(2, 'p2').map(f => Object.assign(f, { nombre: 'Chuleta' })), edicion: 'otra' });
+    comprobar('si otro la corrigió mientras tanto, se vuelve a abrir con lo suyo y se avisa',
+        [p.escrito(), /se acaba de corregir/.test(p.corre('editandoTanda.aviso'))], [['2 Chuleta'], true]);
+}
+
+/* ---- El aviso al enviar ---- */
+
+async function probarElAvisoDeEnviado() {
+    console.log('\n--- "Enviado" cuando salió, "SIN RED" cuando no ---');
+    const avisa = async sync => {
+        const { nodo, corre } = pantallaComanda();
+        corre('globalThis').setTimeout = (f, ms) => setTimeout(f, Math.min(ms, 2));     // sin esperar de verdad
+        Object.assign(corre('Sync'), sync);
+        nodo('vista-mesa').hidden = false;
+        corre(`refActual = { mesa: 3 }; abrirCuenta({ mesa: 3 }); agregarAlBorrador(Store.findPlato('p2'), 1);`);
+        todasDe(corre, 'frejol');
+        await corre('enviar()');
+        const primero = nodo('toast').textContent;
+        for (let i = 0; i < 100 && nodo('toast').textContent === primero; i++) await respirar();
+        return [primero, nodo('toast').textContent].map(t => t.replace(/^M3 · 1CH ?/, ''));
+    };
+    comprobar('con red: primero "enviando", y "enviado" cuando de verdad salió', await avisa({}), ['enviando…', 'enviado']);
+    comprobar('sin red lo dice', await avisa({ enviar: async () => ({ ok: false, status: 0 }) }), ['enviando…', 'anotado — SIN RED, la cocina todavía no lo ve']);
+    comprobar('si la nube lo rechaza, nunca dice enviado', await avisa({ enviar: async () => ({ ok: false, status: 401 }) }), ['enviando…', 'NO salió: la nube lo rechazó']);
+}
+
+/* ============================================================
+   LAS MESAS Y LOS PLATOS QUE PONE EL GERENTE
+   ============================================================ */
+
+/** Un celular que lee de la nube el menú entero, como lo hace cada pantalla. */
+const mirarElMenuDeLaNube = cel => cel.corre(`Store.aplicarMenuRemoto(${JSON.stringify(Reglas.comoLaDevuelve(sacarDeNube('menu')))}, '/', false)`);
+
+async function probarMesasDelGerente() {
+    console.log('\n--- Mesas: crear, cambiar el nombre y desactivar ---');
+    nubeLimpia();
+    const motor = Reglas.crear(JSON.parse(fuente('firebase-rules.json')).rules);
+    const reloj = relojDelLocal();
+    const gerente = celularConReglas('gerente', reloj, motor);
+    const mesero = celularConReglas('mesero', reloj, motor);
+    const guarda = (cel, m) => cel.corre(`Store.guardarMesa(${JSON.stringify(m)})`);
+    const activas = cel => cel.corre(`Store.getMesas().filter(m => m.activa).map(m => m.nombre)`);
+    const ONCE = Array.from({ length: 11 }, (_, i) => String(i + 1));
+
+    comprobar('sin que nadie toque nada son las once de siempre', activas(gerente), ONCE);
+    comprobar('«Mesa 12» es la 12', await guarda(gerente, { nombre: 'Mesa 12' }), { ok: true, n: 12 });
+    comprobar('la primera vez se escriben todas: hasta ahora solo eran un número en el código',
+        Object.keys(sacarDeNube('menu/mesas')).length, 12);
+    comprobar('una con nombre toma un número de atrás, para no quitárselo a nadie', await guarda(gerente, { nombre: 'Terraza' }), { ok: true, n: 99 });
+
+    mirarElMenuDeLaNube(mesero);
+    comprobar('el mesero las ve en orden: los números y después los nombres', activas(mesero), ONCE.concat('12', 'Terraza'));
+    comprobar('cómo se dice cada una', mesero.corre(`[Store.nombreMesa(3), Store.nombreMesa(99), Store.laMesa(3), Store.laMesa(99), Store.siglaMesa(3)]`),
+        ['Mesa 3', 'Terraza', 'la mesa 3', 'Terraza', 'M3']);
+
+    const antes = gerente.propio.enviado.length;
+    const no = {};
+    for (const t of ['5', 'mesa 05', 'TERRÁZA', '  terraza ', '', '0', 'Una mesa con un nombre larguísimo', '<b>x</b>']) no[t] = await guarda(gerente, { nombre: t });
+    comprobar('repetidas, vacías, la 0, las larguísimas y las que traen etiquetas: ninguna entra, y se dice por qué',
+        [Object.values(no).filter(r => r.ok || !r.motivo), no['mesa 05'].motivo, no['TERRÁZA'].motivo], [[], 'Ya existe Mesa 5.', 'Ya existe Terraza.']);
+    comprobar('y no se mandó nada', gerente.propio.enviado.length, antes);
+
+    // Con una cuenta abierta
+    mesero.corre(`Servicio.iniciar(() => {})`);
+    const c = mesero.corre(`Servicio.enviarComanda({ mesa: 99, origen: 'mesero', menestra: null, items: [{ ...Store.findPlato('p2'), platoId: 'p2', cantidad: 2 }] })`);
+    comprobar('el código del pedido lleva su nombre', c.codigo, 'Terraza · 2CH');
+    comprobar('cambiarle el nombre no la vuelve otra mesa', await guarda(gerente, { n: 99, nombre: 'Patio' }), { ok: true, n: 99 });
+    mirarElMenuDeLaNube(mesero);
+    comprobar('la cuenta sigue siendo la suya', mesero.corre(`[Store.nombreMesa(99), Servicio.cuentaDe({ mesa: 99 }).total]`), ['Patio', 8]);
+    comprobar('y «Terraza» queda libre para otra', await guarda(gerente, { nombre: 'Terraza' }), { ok: true, n: 98 });
+
+    await guarda(gerente, { n: 99, nombre: 'Patio', activa: false });
+    mirarElMenuDeLaNube(mesero);
+    const ve = f => mesero.corre(`Servicio.${f}().map(m => (m.n || m))`).includes(99);
+    comprobar('desactivada con la cuenta abierta: el mesero la sigue viendo, pero no la ofrece para mover ni sentar a nadie',
+        [ve('mesasALaVista'), ve('mesasLibres')], [true, false]);
+    mesero.corre(`Servicio.anularComanda('${c.id}', '')`);
+    comprobar('cerrada la cuenta, se va', ve('mesasALaVista'), false);
+    comprobar('pero sigue en la nube: desactivar no borra', sacarDeNube('menu/mesas/99'), { nombre: 'Patio', clave: 'patio', activa: false });
+    comprobar('crear otra igual manda a activar la que hay', (await guarda(gerente, { nombre: 'patio' })).motivo, 'Ya existe Patio, pero está desactivada: actívala en vez de crear otra.');
+    comprobar('y se vuelve a activar', [(await guarda(gerente, { n: 99, nombre: 'Patio', activa: true })).ok, activas(gerente).includes('Patio')], [true, true]);
+
+    // Dos gerentes a la vez, y el wifi
+    const otro = celularConReglas('gerente', reloj, motor);
+    mirarElMenuDeLaNube(otro);
+    const deMesa = clave => Object.values(sacarDeNube('menu/mesas')).filter(m => m && m.clave === clave).length;
+    const barra = await guarda(gerente, { nombre: 'Barra' });
+    comprobar('dos celulares crean «Barra» a la vez: queda una sola', [(await guarda(otro, { nombre: 'barra' })).n === barra.n, deMesa('barra')], [true, 1]);
+    const tercero = celularConReglas('gerente', reloj, motor);
+    mirarElMenuDeLaNube(tercero);
+    const ventana = await guarda(gerente, { nombre: 'Ventana' });
+    comprobar('y si a la vez crean dos distintas, cada una queda con su número',
+        [(await guarda(tercero, { nombre: 'Pasillo' })).n !== ventana.n, deMesa('ventana'), deMesa('pasillo')], [true, 1, 1]);
+    const atrasado = celularConReglas('gerente', reloj, motor);
+    comprobar('un celular que todavía no leyó las mesas nuevas tampoco repite una', await guarda(atrasado, { nombre: 'TERRAZA' }), { ok: false, motivo: 'Ya existe Terraza.' });
+    nube.caida = true;
+    const sinRed = await guarda(gerente, { nombre: 'Jardín' });
+    nube.caida = false;
+    comprobar('sin conexión no se da por hecha', [sinRed.ok, !!sinRed.motivo, activas(gerente).includes('Jardín')], [false, true, false]);
+    const enviar = gerente.ctx.Sync.enviar;
+    gerente.ctx.Sync.enviar = async (...a) => { await enviar(...a); return { ok: false, status: 0 }; };
+    comprobar('si entró y se perdió la respuesta, lo reconoce', [(await guarda(gerente, { nombre: 'Jardín' })).ok, activas(gerente).includes('Jardín')], [true, true]);
+    gerente.ctx.Sync.enviar = enviar;
+
+    const A = cuentasDelEquipo();
+    const pone = (rol, valor) => motor.escribir(nube.datos, { ruta: 'menu', valor, metodo: 'PATCH', auth: A[rol], ahora: reloj.reloj.ahora }).ok;
+    const nueva = { 'mesas/50': { nombre: 'Bar', clave: 'bar', activa: true }, 'mesasClaves/bar': '50' };
+    comprobar('por fuera de la página: solo el gerente crea mesas', ['gerente', 'mesero', 'parrilla', 'cocina', 'extrano'].map(q => pone(q, nueva)), [true, false, false, false, false]);
+    comprobar('ni él puede hacer dos mesas 2, ni borrar una',
+        [pone('gerente', { 'mesas/50': { nombre: '2', clave: '2', activa: true } }),
+         pone('gerente', { 'mesas/50': { nombre: '2', clave: '2', activa: true }, 'mesasClaves/2': '50' }),
+         pone('gerente', { 'mesas/2': null }), pone('gerente', { mesas: null })], [false, false, false, false]);
+}
+
+async function probarPlatosDelGerente() {
+    console.log('\n--- Platos: uno nuevo sigue las mismas reglas que los demás ---');
+    nubeLimpia();
+    const motor = Reglas.crear(JSON.parse(fuente('firebase-rules.json')).rules);
+    const reloj = relojDelLocal();
+    const gerente = celularConReglas('gerente', reloj, motor);
+    const mesero = celularConReglas('mesero', reloj, motor);
+    const cocina = celularConReglas('cocina', reloj, motor);
+    const A = cuentasDelEquipo();
+    const pone = (rol, valor) => motor.escribir(nube.datos, { ruta: 'menu', valor, metodo: 'PATCH', auth: A[rol], ahora: reloj.reloj.ahora }).ok;
+    const ficha = mas => Object.assign({ cat: 'parrillas', nombre: 'Lomo Fino', precio: 7.5, usa: 'carne', estacion: 'asador',
+        acomp: { arroz: true, lenteja: true, frejol: false, ensalada: true, platano: false, patacones: true } }, mas);
+    const crea = (id, f) => gerente.corre(`Store.crearPlato('${id}', ${JSON.stringify(f)})`);
+
+    const id = gerente.corre(`Store.nuevoIdPlato('parrillas')`);
+    comprobar('entra', [(await crea(id, ficha())).ok, sacarDeNube(`menu/platos/${id}/nombre`)], [true, 'Lomo Fino']);
+    await crea(id, ficha());
+    comprobar('repetir el envío no lo duplica', Object.keys(sacarDeNube('menu/platos')).length, 1);
+    comprobar('la primera letra dice qué es: se cocina, porción o bebida',
+        gerente.corre(`['parrillas', 'camarones', 'porciones', 'bebidas'].map(c => Servicio.editableSiempre(Store.nuevoIdPlato(c)))`), [false, false, true, true]);
+
+    mirarElMenuDeLaNube(mesero); mirarElMenuDeLaNube(cocina);
+    comprobar('sale en la comanda y en la carta', mesero.corre(`[Store.getPlatos().some(p => p.id === '${id}'), Store.getPlatosPublicos().some(p => p.id === '${id}')]`), [true, true]);
+    comprobar('con lo que marcó el gerente, y la menestra que tiene', mesero.corre(`Servicio.acompanantesDe('${id}')`), ['arroz', 'menestra de lenteja', 'ensalada', 'patacones']);
+    comprobar('sale de la carne: usa el mismo número que los demás', mesero.corre(`Servicio.productoDe('${id}')`), 'carne');
+
+    // Un pedido con él
+    mesero.corre(`Servicio.iniciar(() => {})`);
+    const c = mesero.corre(`Servicio.enviarComanda({ mesa: 4, origen: 'mesero', menestra: null, items: [{ ...Store.findPlato('${id}'), platoId: '${id}', cantidad: 2 }] })`);
+    await respirar();
+    comprobar('con una sola menestra no hay nada que preguntar: va escrita', c.items.map(i => i.menestra), ['lenteja', 'lenteja']);
+    comprobar('va a la parrilla y hace cola', c.parrilla, true);
+    reloj.reloj.ahora += 4 * 60000;
+    const corrige = cambio => mesero.corre(`Servicio.corregirComanda('${c.id}', Servicio.getComandas()['${c.id}'].items.map((it, i) => i ? it : { ...it, ...${JSON.stringify(cambio)} })).then(r => r.ok)`);
+    comprobar('pasados los minutos la proteína se bloquea, y sus acompañantes no',
+        [await corrige({ platoId: 'p5', nombre: 'Pollo Asado', precio: 3.5 }), await corrige({ sin: ['patacones'] })], [false, true]);
+
+    // Precio, nombre y categoría
+    comprobar('cambiarle el precio no toca lo ya pedido',
+        [(await gerente.corre(`Store.cambiarPlato('${id}', { precio: 8 })`)).ok, gerente.corre(`Store.findPlato('${id}').precio`), sacarDeNube(`servicio/comandas/${c.id}/items/0/precio`)], [true, 8, 7.5]);
+    comprobar('y pasa de categoría', [(await gerente.corre(`Store.cambiarPlato('${id}', {}, 'juniors')`)).ok, gerente.corre(`Servicio.categoriaDe('${id}').id`)], [true, 'juniors']);
+    comprobar('un precio que no es un número mayor que 0 no entra ni por fuera de la página',
+        [0, -1, '4', 1000].map(precio => pone('gerente', { ['platos/n' + 'x'.repeat(6)]: ficha({ precio, creado: 1 }) }) || pone('gerente', { [`overrides/${id}/precio`]: precio })), [false, false, false, false]);
+    comprobar('solo el gerente crea y desactiva; el asador sigue con los precios',
+        [pone('parrilla', { 'platos/nabcde1': ficha({ creado: 1 }) }), pone('mesero', { 'platos/nabcde1': ficha({ creado: 1 }) }),
+         pone('parrilla', { [`overrides/${id}/inactivo`]: true }), pone('parrilla', { [`overrides/${id}/precio`]: 9 })], [false, false, false, true]);
+
+    // Desactivar no es borrar
+    await gerente.corre(`Store.cambiarPlato('${id}', { inactivo: true })`);
+    mirarElMenuDeLaNube(mesero); mirarElMenuDeLaNube(cocina);
+    comprobar('desactivado ya no se ofrece', mesero.corre(`[Store.getPlatos().some(p => p.id === '${id}'), Store.getPlatosPublicos().some(p => p.id === '${id}'), Servicio.sePuedePedir('${id}')]`), [false, false, false]);
+    comprobar('pero la tanda que lo tenía lo sigue diciendo, y la cocina también lo reconoce',
+        [mesero.corre(`Servicio.getComandas()['${c.id}'].items[0].nombre`), cocina.corre(`Store.findPlato('${id}').nombre`)], ['Lomo Fino', 'Lomo Fino']);
+    comprobar('y sus acompañantes se pueden seguir corrigiendo', await corrige({ sin: ['patacones', 'arroz'] }), true);
+    gerente.corre(`Store.resetOverrides()`); await respirar();
+    comprobar('deshacer los cambios devuelve el precio y NO lo vuelve a poner a la venta',
+        [gerente.corre(`Store.findPlato('${id}').precio`), gerente.corre(`Store.getPlatos().some(p => p.id === '${id}')`), sacarDeNube(`menu/platos/${id}/nombre`)], [7.5, false, 'Lomo Fino']);
+    await gerente.corre(`Store.cambiarPlato('${id}', { inactivo: false })`);
+    comprobar('se puede volver a activar', gerente.corre(`Store.getPlatos().some(p => p.id === '${id}')`), true);
+
+    /* "Deshacer" manda la rama entera. Con el wifi flojo se queda
+       esperando, y lo que se cambie mientras tanto no se puede perder
+       cuando por fin salga. */
+    nube.caida = true;
+    gerente.corre(`Store.resetOverrides()`); await respirar();
+    comprobar('sin red, "deshacer" espera, y un cambio encima no se da por hecho', (await gerente.corre(`Store.cambiarPlato('p5', { precio: 4 })`)).ok, false);
+    nube.caida = false;
+    comprobar('al volver, sale primero lo de antes y el cambio queda encima',
+        [(await gerente.corre(`Store.cambiarPlato('p5', { precio: 4 })`)).ok, sacarDeNube('menu/overrides/p5/precio'), gerente.corre(`Store.findPlato('p5').precio`)], [true, 4, 4]);
+    gerente.corre(`Store.resetOverrides()`); await respirar();
+    gerente.corre(`Store.setOverride('p5', { precio: 4.25 })`); await respirar();
+    mirarElMenuDeLaNube(gerente);
+    comprobar('y un precio puesto justo después de deshacer se queda en la pantalla', gerente.corre(`Store.findPlato('p5').precio`), 4.25);
+
+    // Uno de siempre: con menos acompañantes
+    await gerente.corre(`Store.cambiarPlato('p2', { acomp: { arroz: true, lenteja: false, frejol: false, ensalada: true, platano: false, patacones: false } })`);
+    comprobar('a la chuleta de siempre se le quita la menestra y el plátano',
+        gerente.corre(`[Servicio.guarnicionDe('p2'), Servicio.guarnicionDe('p5')]`), [['arroz', 'ensalada'], gerente.corre(`Servicio.guarnicionDe('p5')`)]);
+
+    // El archivo que se descarga
+    const limpio = vm.createContext({ console, Date, localStorage: { getItem: () => null, setItem() {}, removeItem() {} } });
+    vm.runInContext(gerente.corre('Store.exportarMenuData()'), limpio);
+    vm.runInContext(fuente('js/store.js'), limpio);
+    comprobar('el menu-data.js que se descarga ya lo trae, en su categoría',
+        vm.runInContext(`MENU.filter(k => k.platos.some(p => p.id === '${id}')).map(k => k.id)`, limpio), ['juniors']);
+    vm.runInContext(`Store.aplicarMenuRemoto(${JSON.stringify(sacarDeNube('menu'))}, '/', false)`, limpio);
+    comprobar('y si además sigue en la nube, no sale dos veces',
+        vm.runInContext(`Store.getMenuCompleto().flatMap(k => k.platos).filter(p => p.id === '${id}').length`, limpio), 1);
+}
+
+function probarElCodigoLargo() {
+    console.log('\n--- Un pedido con muchos platos distintos también sale ---');
+    const { corre } = celular('mesero');
+    const muchos = `['b1','b2','b3','b4','b5','b6','b7','b8','r1','r2','r3'].map(id => ({ ...Store.findPlato(id), platoId: id, cantidad: 1 }))`;
+    const c = corre(`Servicio.enviarComanda({ mesa: 3, origen: 'mesero', menestra: null, items: ${muchos} })`);
+    /* La regla no admite un código de 90 letras o más, y rechazaba el
+       pedido ENTERO: once cosas distintas en una mesa no llegaban nunca. */
+    comprobar('el código se recorta antes del tope de la nube', [c.codigo.length <= 88, c.codigo.endsWith('…'), c.items.length], [true, true, 11]);
+    const motor = Reglas.crear(JSON.parse(fuente('firebase-rules.json')).rules);
+    const T = A_LAS_7;
+    comprobar('y la nube lo acepta', motor.escribir({}, { ruta: 'servicio/comandas/' + c.id, metodo: 'PUT', auth: cuentasDelEquipo().mesero, ahora: T,
+        valor: JSON.parse(JSON.stringify(Object.assign({}, c, { enviado: LA_HORA }))) }).ok, true);
+}
+
 async function main() {
     probarExportacion();
     probarMesaConDosSesiones();
@@ -6978,7 +7851,7 @@ async function main() {
     probarPermisos();
     probarParaLlevar();
     probarTarrina();
-    probarEdicion();
+    await probarEdicion();
     probarMoverMesa();
     probarChecklist();
     await probarAgregarATandaEnMarcha();
@@ -7017,11 +7890,12 @@ async function main() {
     await probarFiar();
     await probarContabilidadQueNoSeBorra();
     await probarFiadoSobreviveAlVaciado();
-    probarEcoDeLaNevera();
+    await probarEcoDeLaNevera();
     probarQueSePuedeVaciarDeVerdad();
     await probarQueVaciarNoSeQuedaAMedias();
     await probarQueUnNumeroNoPisaAOtro();
     await probarQueSePuedeEscribirEnElPanel();
+    await probarQueLoGuardadoSeQuedaGuardado();
     probarLaFranjaDePedir();
     await probarUnPedidoPorMesa();
     probarQueNoSePierdeElCarrito();
@@ -7054,6 +7928,16 @@ async function main() {
     await probarPedirMasSinEscanear();
     await probarRevisionConLoElegido();
     await probarCartaDelComensal();
+    probarLimitesEnUnSoloSitio();
+    probarReglasDeCorregir();
+    await probarLasCincoMesas();
+    await probarCorregirConMalaRed();
+    probarEtiquetaEditado();
+    await probarBloqueoEnVivo();
+    await probarElAvisoDeEnviado();
+    await probarMesasDelGerente();
+    await probarPlatosDelGerente();
+    probarElCodigoLargo();
     await probarTomarPedido();
     await probarAvisoDePedidoNuevo();
     await probarPedidoQueEntraMientrasSuena();

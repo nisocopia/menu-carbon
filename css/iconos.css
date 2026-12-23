@@ -1,4 +1,4 @@
-/* Font Awesome 6.4.0 recortado a los 62 iconos que usa este menú.
+/* Font Awesome 6.4.0 recortado a los 66 iconos que usa este menú.
    Se sirve desde el propio sitio: no depende de ningún servidor externo. */
 
 @font-face {
@@ -39,6 +39,7 @@
 .fa-bowl-rice:before{content:"\e2eb"}
 .fa-box:before{content:"\f466"}
 .fa-cash-register:before{content:"\f788"}
+.fa-chair:before{content:"\f6c0"}
 .fa-chart-simple:before{content:"\e473"}
 .fa-check:before{content:"\f00c"}
 .fa-check-circle:before{content:"\f058"}
@@ -48,6 +49,7 @@
 .fa-child:before{content:"\f1ae"}
 .fa-circle:before{content:"\f111"}
 .fa-circle-exclamation:before{content:"\f06a"}
+.fa-clipboard-list:before{content:"\f46d"}
 .fa-clock:before{content:"\f017"}
 .fa-clone:before{content:"\f24d"}
 .fa-cube:before{content:"\f1b2"}
@@ -59,9 +61,10 @@
 .fa-fish:before{content:"\f578"}
 .fa-gamepad:before{content:"\f11b"}
 .fa-hand:before{content:"\f256"}
+.fa-hand-holding-dollar:before{content:"\f4c0"}
 .fa-hand-point-down:before{content:"\f0a7"}
+.fa-hourglass-half:before{content:"\f252"}
 .fa-kitchen-set:before{content:"\e51a"}
-.fa-leaf:before{content:"\f06c"}
 .fa-lightbulb:before{content:"\f0eb"}
 .fa-list:before{content:"\f03a"}
 .fa-location-dot:before{content:"\f3c5"}
@@ -91,4 +94,5 @@
 .fa-volume-high:before{content:"\f028"}
 .fa-volume-xmark:before{content:"\f6a9"}
 .fa-wine-glass:before{content:"\f4e3"}
+.fa-xmark:before{content:"\f00d"}
 .fa-whatsapp:before{content:"\f232"}

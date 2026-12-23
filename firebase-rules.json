@@ -2,7 +2,74 @@
   "rules": {
     "menu": {
       ".read": true,
-      ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')"
+
+      "overrides": {
+        ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')",
+        "$plato": {
+          ".validate": "$plato.matches(/^[A-Za-z0-9_-]{1,40}$/)",
+          "agotado":  { ".validate": "newData.isBoolean()" },
+          "precio":   { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 999" },
+          "nombre":   { ".validate": "newData.isString() && newData.val().matches(/^[^<>]{1,60}$/)" },
+          "usa":      { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,40}$/) && (newData.val() == data.val() || auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3')" },
+          "estacion": { ".validate": "newData.isString() && newData.val().matches(/^(asador|cocina|barra)$/) && (newData.val() == data.val() || auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3')" },
+          "acomp": {
+            "$g": { ".validate": "$g.matches(/^(arroz|lenteja|frejol|ensalada|platano|patacones)$/) && newData.isBoolean() && (newData.val() == data.val() || auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3')" }
+          },
+          "inactivo": { ".validate": "newData.isBoolean() && (newData.val() == data.val() || auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3')" }
+        }
+      },
+
+      "stock": {
+        ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')",
+        "$producto": {
+          ".validate": "$producto.matches(/^[A-Za-z0-9_-]{1,40}$/) && newData.hasChildren(['hay', 'puesto'])",
+          "hay":    { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9999" },
+          "puesto": { ".validate": "newData.isNumber()" },
+          "$otro":  { ".validate": false }
+        }
+      },
+
+      "mesas": {
+        "$mesa": {
+          ".write": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' && newData.exists()",
+          ".validate": "$mesa.matches(/^[1-9][0-9]?$/) && newData.hasChildren(['nombre', 'clave', 'activa']) && newData.parent().parent().child('mesasClaves/' + newData.child('clave').val()).val() == $mesa && (!data.exists() || data.child('clave').val() == newData.child('clave').val() || newData.parent().parent().child('mesasClaves/' + data.child('clave').val()).val() != $mesa)",
+          "nombre": { ".validate": "newData.isString() && newData.val().matches(/^[^<>]{1,20}$/)" },
+          "clave":  { ".validate": "newData.isString() && newData.val().matches(/^[a-z0-9-]{1,20}$/)" },
+          "activa": { ".validate": "newData.isBoolean()" },
+          "$otro":  { ".validate": false }
+        }
+      },
+      "mesasClaves": {
+        "$clave": {
+          ".write": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' && (!data.exists() || newData.val() == data.val() || newData.parent().parent().child('mesas/' + data.val() + '/clave').val() != $clave)",
+          ".validate": "newData.isString() && newData.parent().parent().child('mesas/' + newData.val() + '/clave').val() == $clave"
+        }
+      },
+
+      "platos": {
+        "$plato": {
+          ".write": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' && newData.exists()",
+          ".validate": "$plato.matches(/^(n|rn|bn)[a-z0-9]{4,30}$/) && newData.hasChildren(['cat', 'nombre', 'precio', 'estacion', 'creado'])",
+          "cat":      { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,40}$/)" },
+          "nombre":   { ".validate": "newData.isString() && newData.val().matches(/^[^<>]{1,60}$/)" },
+          "precio":   { ".validate": "newData.isNumber() && newData.val() > 0 && newData.val() <= 999" },
+          "usa":      { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{1,40}$/)" },
+          "estacion": { ".validate": "newData.isString() && newData.val().matches(/^(asador|cocina|barra)$/)" },
+          "acomp": {
+            "$g": { ".validate": "$g.matches(/^(arroz|lenteja|frejol|ensalada|platano|patacones)$/) && newData.isBoolean()" }
+          },
+          "creado":   { ".validate": "newData.isNumber()" },
+          "$otro":    { ".validate": false }
+        }
+      }
+    },
+
+    "reloj": {
+      "$uid": {
+        ".read":  "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == 'rgi36tpn1KNHeDEqJN17dpbWguy2' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1' || auth.uid == 'eYL6FEUszadeWbFcVLSVLDswWVs2') && auth.uid == $uid",
+        ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == 'rgi36tpn1KNHeDEqJN17dpbWguy2' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1' || auth.uid == 'eYL6FEUszadeWbFcVLSVLDswWVs2') && auth.uid == $uid",
+        ".validate": "newData.val() == now"
+      }
     },
     "config": {
       ".read": true,
@@ -46,11 +113,19 @@
     "servicio": {
       "comandas": {
         ".read": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == 'rgi36tpn1KNHeDEqJN17dpbWguy2' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1' || auth.uid == 'eYL6FEUszadeWbFcVLSVLDswWVs2')",
-        ".write": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3'",
+        ".write": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' && !newData.exists()",
 
         "$comanda": {
-          ".write": "auth != null && ( auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || (!data.exists() && (auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')) )",
+          ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1') && ((!data.exists() && newData.exists()) || (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' && !newData.exists()))",
           ".validate": "newData.hasChildren(['id', 'items', 'creado', 'estado'])",
+
+          "enviado": {
+            ".validate": "newData.val() == now"
+          },
+          "parrilla": {
+            ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1') && data.parent().child('estado').val() == 'nuevo' && data.parent().child('sacado').val() != true && newData.parent().child('ediciones/' + newData.parent().child('edicion').val() + '/cuando').val() == now && (now - data.parent().child('enviado').val() <= 180000 || newData.parent().child('ediciones/' + newData.parent().child('edicion').val() + '/delante').exists())",
+            ".validate": "newData.isBoolean()"
+          },
 
           "sacado": {
             ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')",
@@ -68,12 +143,47 @@
             ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'rgi36tpn1KNHeDEqJN17dpbWguy2')"
           },
 
-
           "items": {
-            ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')"
+            ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1') && data.parent().child('estado').val() == 'nuevo' && data.parent().child('sacado').val() != true && newData.parent().child('ediciones/' + newData.parent().child('edicion').val() + '/cuando').val() == now && (now - data.parent().child('enviado').val() <= 180000 || newData.parent().child('ediciones/' + newData.parent().child('edicion').val() + '/delante').exists()) && newData.exists()",
+            "$fila": {
+              ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1') && data.parent().parent().child('estado').val() != 'anulado' && (!data.exists() || data.child('platoId').val().matches(/^[brtx]/)) && (!newData.exists() || newData.child('platoId').val().matches(/^[brtx]/))",
+              "uid":      { ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1') && newData.val() == data.val()" },
+              "sin":      { ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1') && data.parent().parent().parent().child('estado').val() == 'nuevo' && data.parent().parent().parent().child('sacado').val() != true && newData.parent().parent().parent().child('ediciones/' + newData.parent().parent().parent().child('edicion').val() + '/cuando').val() == now && data.parent().child('platoId').exists()" },
+              "cambio":   { ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1') && data.parent().parent().parent().child('estado').val() == 'nuevo' && data.parent().parent().parent().child('sacado').val() != true && newData.parent().parent().parent().child('ediciones/' + newData.parent().parent().parent().child('edicion').val() + '/cuando').val() == now && data.parent().child('platoId').exists()" },
+              "menestra": { ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1') && data.parent().parent().parent().child('estado').val() == 'nuevo' && data.parent().parent().parent().child('sacado').val() != true && newData.parent().parent().parent().child('ediciones/' + newData.parent().parent().parent().child('edicion').val() + '/cuando').val() == now && data.parent().child('platoId').exists()" },
+              "llevar":   { ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1') && data.parent().parent().parent().child('estado').val() == 'nuevo' && data.parent().child('platoId').exists()" }
+            }
+          },
+          "edicion": {
+            ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')",
+            ".validate": "newData.isString() && newData.val().length < 30 && newData.parent().child('ediciones/' + newData.val()).exists()"
+          },
+          "ediciones": {
+            "$edicion": {
+              ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1') && !data.exists() && newData.exists()",
+              ".validate": "newData.hasChildren(['cuando', 'quien', 'cambios']) && newData.child('cuando').val() == now && newData.child('quien').val() == auth.uid && (!newData.child('delante').exists() || (root.child('servicio/comandas/' + $comanda).child('parrilla').val() == true && root.child('servicio/comandas/' + newData.child('delante/a').val()).child('estado').val() == 'nuevo' && root.child('servicio/comandas/' + newData.child('delante/a').val()).child('sacado').val() != true && root.child('servicio/comandas/' + newData.child('delante/a').val()).child('parrilla').val() == true && root.child('servicio/comandas/' + newData.child('delante/b').val()).child('estado').val() == 'nuevo' && root.child('servicio/comandas/' + newData.child('delante/b').val()).child('sacado').val() != true && root.child('servicio/comandas/' + newData.child('delante/b').val()).child('parrilla').val() == true && root.child('servicio/comandas/' + newData.child('delante/c').val()).child('estado').val() == 'nuevo' && root.child('servicio/comandas/' + newData.child('delante/c').val()).child('sacado').val() != true && root.child('servicio/comandas/' + newData.child('delante/c').val()).child('parrilla').val() == true && root.child('servicio/comandas/' + newData.child('delante/d').val()).child('estado').val() == 'nuevo' && root.child('servicio/comandas/' + newData.child('delante/d').val()).child('sacado').val() != true && root.child('servicio/comandas/' + newData.child('delante/d').val()).child('parrilla').val() == true && (root.child('servicio/comandas/' + newData.child('delante/a').val()).child('enviado').val() < root.child('servicio/comandas/' + newData.child('delante/b').val()).child('enviado').val() || (root.child('servicio/comandas/' + newData.child('delante/a').val()).child('enviado').val() == root.child('servicio/comandas/' + newData.child('delante/b').val()).child('enviado').val() && root.child('servicio/comandas/' + newData.child('delante/a').val()).child('id').val() < root.child('servicio/comandas/' + newData.child('delante/b').val()).child('id').val())) && (root.child('servicio/comandas/' + newData.child('delante/b').val()).child('enviado').val() < root.child('servicio/comandas/' + newData.child('delante/c').val()).child('enviado').val() || (root.child('servicio/comandas/' + newData.child('delante/b').val()).child('enviado').val() == root.child('servicio/comandas/' + newData.child('delante/c').val()).child('enviado').val() && root.child('servicio/comandas/' + newData.child('delante/b').val()).child('id').val() < root.child('servicio/comandas/' + newData.child('delante/c').val()).child('id').val())) && (root.child('servicio/comandas/' + newData.child('delante/c').val()).child('enviado').val() < root.child('servicio/comandas/' + newData.child('delante/d').val()).child('enviado').val() || (root.child('servicio/comandas/' + newData.child('delante/c').val()).child('enviado').val() == root.child('servicio/comandas/' + newData.child('delante/d').val()).child('enviado').val() && root.child('servicio/comandas/' + newData.child('delante/c').val()).child('id').val() < root.child('servicio/comandas/' + newData.child('delante/d').val()).child('id').val())) && (root.child('servicio/comandas/' + newData.child('delante/d').val()).child('enviado').val() < root.child('servicio/comandas/' + $comanda).child('enviado').val() || (root.child('servicio/comandas/' + newData.child('delante/d').val()).child('enviado').val() == root.child('servicio/comandas/' + $comanda).child('enviado').val() && root.child('servicio/comandas/' + newData.child('delante/d').val()).child('id').val() < root.child('servicio/comandas/' + $comanda).child('id').val()))))",
+              "cuando": { ".validate": "newData.isNumber()" },
+              "quien":  { ".validate": "newData.isString()" },
+              "cambios": {
+                ".validate": "newData.hasChildren() && !newData.hasChild('80')",
+                "$n": {
+                  ".validate": "$n.matches(/^[0-9]{1,2}$/) && newData.hasChildren(['antes', 'ahora', 'donde'])",
+                  "uid":   { ".validate": "newData.isString() && newData.val().length < 40" },
+                  "plato": { ".validate": "newData.isString() && newData.val().length < 80" },
+                  "antes": { ".validate": "newData.isString() && newData.val().length < 200" },
+                  "ahora": { ".validate": "newData.isString() && newData.val().length < 200" },
+                  "donde": { ".validate": "newData.isString() && newData.val().matches(/^(asador|cocina|barra)$/)" },
+                  "$otro": { ".validate": false }
+                }
+              },
+              "delante": {
+                "$puesto": { ".validate": "newData.isString() && newData.val().length < 40" }
+              },
+              "$otro": { ".validate": false }
+            }
           },
           "menestra": {
-            ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')",
+            ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1') && data.parent().child('estado').val() == 'nuevo' && data.parent().child('sacado').val() != true && newData.parent().child('ediciones/' + newData.parent().child('edicion').val() + '/cuando').val() == now",
             ".validate": "newData.hasChildren()",
             "$clase": {
               ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 999"

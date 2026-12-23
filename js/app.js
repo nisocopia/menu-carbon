@@ -49,7 +49,7 @@ const quedanDe = p => {
     return typeof espejo[producto] === 'number' ? espejo[producto] : null;
 };
 
-const sePuedePedir = p => !p.agotado && quedanDe(p) !== 0;
+const sePuedePedir = p => !p.agotado && !p.inactivo && quedanDe(p) !== 0;
 
 /**
  * "Quedan 3", y solo desde 5 hacia abajo.
@@ -84,7 +84,7 @@ const sinFoto = icono =>
     `<div class="image-placeholder"><i class="fas ${icono || 'fa-utensils'}"></i><span>Foto próximamente</span></div>`;
 
 const imgPlato = (src, alt, icono) =>
-    `<img src="${src}" alt="${alt}" loading="lazy" decoding="async" data-icono="${icono || ''}">`;
+    `<img src="${src}" alt="${escapar(alt)}" loading="lazy" decoding="async" data-icono="${icono || ''}">`;
 
 /**
  * Varias fotos del mismo plato, una al lado de otra. Se pasan con el
@@ -114,6 +114,21 @@ function pasarFoto(boton) {
     pista.scrollTo({ left: destino * pista.clientWidth, behavior: 'smooth' });
 }
 
+const enFrase = lista => lista.join(', ').replace(/, ([^,]*)$/, ' y $1');
+
+/**
+ * Con qué viene un plato que no trae lo mismo que los demás de su
+ * categoría: los que crea o cambia el gerente. La frase de arriba habla
+ * de todos —"Incluyen arroz, menestra…"— y para ese no sería verdad.
+ */
+function traeOtraCosa(p) {
+    const cat = p.menestras && servicioListo() ? Servicio.categoriaDe(p.id) : null;
+    if (!cat) return '';
+    const igual = (a, b) => a.length === b.length && a.every(g => b.includes(g));
+    if (igual(p.guarnicion, cat.guarnicion || []) && p.menestras.length !== 1) return '';
+    return p.guarnicion.length ? `Con ${enFrase(Servicio.acompanantesDe(p.id))}.` : 'Sin acompañantes.';
+}
+
 function tarjetaPlato(p, icono) {
     const fotos = [p.img, ...(p.masFotos || [])].filter(Boolean);
     const foto = fotos.length > 1 ? carruselFotos(p, fotos, icono)
@@ -133,15 +148,17 @@ function tarjetaPlato(p, icono) {
         ? `<div class="product-price">${money(p.precio)}</div>`
         : `<div class="product-price sin-precio">Consultar</div>`;
 
+    const incluye = p.descripcion || traeOtraCosa(p);
+
     return `
     <div class="product-card ${sePuedePedir(p) ? '' : 'is-agotado'}" data-plato="${p.id}">
         <div class="product-image">${foto}${sello}${quedanPocos(p)}</div>
         <div class="product-content">
             <div class="product-header">
-                <h3 class="product-title">${p.nombre}</h3>
+                <h3 class="product-title">${escapar(p.nombre)}</h3>
                 ${precio}
             </div>
-            ${p.descripcion ? `<p class="product-description">${p.descripcion}</p>` : ''}
+            ${incluye ? `<p class="product-description">${escapar(incluye)}</p>` : ''}
             ${boton}
         </div>
     </div>`;
@@ -151,7 +168,7 @@ function filaLista(p) {
     const boton = !sePuedePedir(p)
         ? `<span class="lista-agotado">Agotado</span>`
         : tienePrecio(p)
-            ? `<button class="btn-mini" data-add="${p.id}" aria-label="Agregar ${p.nombre}"><i class="fas fa-plus"></i></button>`
+            ? `<button class="btn-mini" data-add="${p.id}" aria-label="Agregar ${escapar(p.nombre)}"><i class="fas fa-plus"></i></button>`
             : '';
 
     const precio = tienePrecio(p)
@@ -160,7 +177,7 @@ function filaLista(p) {
 
     return `
     <div class="portion-item ${sePuedePedir(p) ? '' : 'is-agotado'}" data-plato="${p.id}">
-        <span class="portion-name">${p.nombre} ${quedanPocos(p)}</span>
+        <span class="portion-name">${escapar(p.nombre)} ${quedanPocos(p)}</span>
         <span class="portion-right">
             ${precio}
             ${boton}
@@ -561,7 +578,7 @@ function pintarPlato() {
     document.getElementById('plato-titulo').textContent = p.nombre;
     document.getElementById('plato-incluye').textContent =
         (p.descripcion ? p.descripcion + '. ' : '') +
-        (op.guarnicion.length ? 'Viene con ' + op.guarnicion.map(g => nombres[g] || g).join(', ').replace(/, ([^,]*)$/, ' y $1') + '.'
+        (op.guarnicion.length ? 'Viene con ' + enFrase(Servicio.acompanantesDe(c.id)) + '.'
                               : (cat && cat.descripcion) || '');
 
     const bloques = [];
@@ -810,7 +827,7 @@ function confirmarPedido() {
 }
 
 /** "Mesa 5" o "Ana · para llevar": dónde quedó este celular. */
-const dondeDeMiMesa = m => m.tipo === 'llevar' ? `${m.nombre || 'Tu pedido'} · para llevar` : 'Mesa ' + m.mesa;
+const dondeDeMiMesa = m => m.tipo === 'llevar' ? `${m.nombre || 'Tu pedido'} · para llevar` : Store.nombreMesa(m.mesa);
 
 /**
  * El panel de "¿cómo lo quieres?" en sus pasos. Es un solo panel que
@@ -856,7 +873,7 @@ function pintarPaso(paso) {
             <button class="btn-confirmar como-enviar" data-enviar-mas>
                 <i class="fas fa-paper-plane"></i> Enviar · ${money(totalCarrito(m.tipo === 'llevar'))}
             </button>
-            <button class="mesa-cancelar" data-olvidar-y-pedir>No estoy en ${escapar(m.tipo === 'llevar' ? 'ese pedido' : 'la mesa ' + m.mesa)}</button>
+            <button class="mesa-cancelar" data-olvidar-y-pedir>No estoy en ${escapar(m.tipo === 'llevar' ? 'ese pedido' : Store.laMesa(m.mesa))}</button>
             <button class="mesa-cancelar" data-cerrar-mesa>Volver</button>`;
         return;
     }
@@ -897,14 +914,13 @@ function pintarPaso(paso) {
         return;
     }
 
-    const total = Number(CFG.mesas) || 11;
     panel.innerHTML = `
         <h2><i class="fas fa-location-dot"></i> ¿En qué mesa estás?</h2>
         <p>${Nube.activo ? 'El mesero la confirma al escanear tu código.'
                          : 'Para que tu pedido llegue a tu mesa y no a otra.'}</p>
         <div class="mesa-botones" id="mesa-botones">
-            ${Array.from({ length: total }, (_, i) => i + 1)
-                .map(n => `<button class="mesa-btn" data-mesa="${n}">${n}</button>`).join('')}
+            ${Store.getMesas().filter(m => m.activa).map(m =>
+                `<button class="mesa-btn ${m.conNombre ? 'nombre' : ''}" data-mesa="${m.n}">${escapar(m.nombre)}</button>`).join('')}
         </div>
         ${volver}`;
 }
@@ -1298,7 +1314,7 @@ async function pintarQR(a) {
 
     const quien = domicilio ? 'A domicilio · ' + a.nombre
                 : a.tipo === 'llevar' ? 'Para llevar · ' + a.nombre
-                : 'Mesa ' + (a.mesaFinal || a.mesa);
+                : Store.nombreMesa(a.mesaFinal || a.mesa);
 
     const aceptado = a.estado === 'aceptado';
     const totalFinal = aceptado && typeof a.totalAceptado === 'number' ? a.totalAceptado : a.total;
@@ -1821,7 +1837,7 @@ function mostrarComanda(pedido) {
     cont.innerHTML = `
         <div class="comanda-top">
             <div>
-                <div class="comanda-etiqueta">${pedido.mesa ? 'Mesa ' + pedido.mesa : 'Pedido'}</div>
+                <div class="comanda-etiqueta">${pedido.mesa ? escapar(Store.nombreMesa(pedido.mesa)) : 'Pedido'}</div>
                 <div class="comanda-mesa">${pedido.codigo}</div>
             </div>
             <div class="comanda-codigo">${hora}</div>
@@ -2130,10 +2146,16 @@ function escucharCambiosDelLocal() {
     /* LA RUTA Y EL TIPO DE AVISO SE PASAN TAL CUAL. Firebase manda la
        rama entera al conectar, pero después solo el hijo que cambió: si
        se guarda ese hijo como si fuera la rama, se borra todo lo demás.
-       Un solo plato agotado dejaba la carta sin ningún otro agotado. */
-    Nube.escuchar('menu/overrides', (datos, ruta, esRetoque) => {
-        Store.aplicarOverridesRemotos(datos, ruta, esRetoque);
+       Un solo plato agotado dejaba la carta sin ningún otro agotado.
+
+       Una sola conexión para los precios y agotados, las mesas y los
+       platos nuevos. El stock que viene ahí no se usa: es lo que puso el
+       gerente, no lo que queda. */
+    Nube.escuchar('menu', (datos, ruta, esRetoque) => {
+        if (!Store.aplicarMenuRemoto(datos, ruta, esRetoque, ['overrides', 'mesas', 'platos'])) return;
         redibujarMenu();
+        // Si justo está escogiendo su mesa, la nueva sale ahí mismo
+        if (document.getElementById('mesa-botones')) pintarPaso('mesa');
     });
 
     /* Cuántos quedan. Lo publica el celular del que toma el pedido:

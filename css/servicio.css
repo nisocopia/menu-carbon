@@ -263,6 +263,8 @@
 }
 
 .mesa-num { font-size: 1.9rem; font-weight: 700; line-height: 1; }
+/* "Terraza" no cabe con la letra de un "3": más chica, y si hace falta en dos renglones */
+.mesa-num.nombre { font-size: 1.05rem; line-height: 1.15; overflow-wrap: anywhere; }
 .mesa-libre { font-size: 0.75rem; color: #666; }
 
 .mesa.ocupada {
@@ -431,7 +433,9 @@
    desconfiar de la pantalla.
    ------------------------------------------------------------ */
 
-.previa-gracia {
+/* Verde: se puede cambiar todo. Ámbar: solo los acompañantes. Gris: los
+   platos ya salieron. Siempre con el motivo escrito, no solo el color. */
+.previa-permiso {
     display: flex;
     align-items: center;
     gap: 6px;
@@ -441,9 +445,12 @@
     font-size: 0.75rem;
     padding: 6px 8px;
     margin-top: 8px;
+    font-variant-numeric: tabular-nums;
 }
 
-.previa-gracia b { color: #cddc39; }
+.previa-permiso.acompanantes { background: #2b2113; color: #ffb74d; }
+.previa-permiso.agregados    { background: #1f1f1f; color: #9e9e9e; }
+.previa-permiso em { font-style: normal; opacity: 0.75; }
 
 .previa-btns {
     display: flex;
@@ -501,6 +508,7 @@
     padding: 16px 0;
     cursor: pointer;
 }
+.mover-mesa.nombre { grid-column: span 2; font-size: 1rem; padding: 16px 8px; overflow-wrap: anywhere; }
 
 .mover-confirmar {
     width: 100%;
@@ -812,6 +820,22 @@
 .bitem.automatico .bitem-info,
 .bitem.bloqueado .bitem-info { cursor: default; }
 
+/* En la parrilla: el plato y cuántos son van con candado, sin sus
+   botones. Lo que sí se abre son los acompañantes, y lo dice. */
+.bitem.fijo { border-color: #6d4c22; }
+.bitem.fijo .bitem-cant { padding: 2px 8px; gap: 4px; }
+.bitem.fijo .bitem-cant i { color: #ffb74d; font-size: 0.7rem; }
+
+.bitem-abre {
+    display: block;
+    color: #9ecbff;
+    font-size: 0.75rem;
+    margin-top: 3px;
+}
+
+/* La cuenta de la menestra, que es de la mesa y no de ningún plato */
+.bitem.menestra-mesa { border-style: dashed; border-color: #6d4c22; }
+
 /* Lo que se le agrega a una tanda ya cerrada no se guarda encima: sale
    como tanda nueva y hace su turno. Se marca aquí, en el borrador, para
    que no sea una sorpresa al enviar. */
@@ -845,6 +869,27 @@
 }
 
 .editando-aviso b { color: #fff; }
+
+#borrador .previa-permiso { margin: 0 0 10px; font-size: 0.82rem; padding: 9px 12px; }
+
+/* Algo cambió mientras se corregía, o no se guardó: se queda a la vista,
+   no es un aviso que se va solo. */
+.editando-cambio {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    background: #3a1d14;
+    border: 1px solid #a1440a;
+    border-radius: 10px;
+    color: #ffccbc;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    padding: 10px 12px;
+    margin-bottom: 10px;
+}
+
+/* Mientras la nube contesta si el cambio entra, no se toca nada */
+#vista-mesa.guardando { opacity: 0.6; pointer-events: none; }
 
 /* ------------------------------------------------------------
    DE QUÉ ES LA MENESTRA
@@ -1027,6 +1072,24 @@
 
 .hoja-cuerpo { overflow-y: auto; flex: 1; }
 .hoja-nota { font-size: 0.8rem; color: #888; margin-bottom: 12px; }
+
+/* Lo que ya no se cambia de un plato que está en la parrilla */
+.mod-fijo {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    background: #2b2113;
+    border: 1px solid #6d4c22;
+    border-radius: 10px;
+    color: #ffe0b2;
+    font-size: 0.85rem;
+    line-height: 1.4;
+    padding: 10px 12px;
+    margin-bottom: 16px;
+}
+
+.mod-fijo i { color: #ffb74d; }
+.mod-fijo b { color: #fff; }
 
 .mod-bloque { margin-bottom: 18px; }
 
@@ -1289,6 +1352,46 @@
     color: #FFC107;
     letter-spacing: 0.5px;
     margin-bottom: 10px;
+}
+
+/* ------------------------------------------------------------
+   EDITADO
+
+   Lo que cambió después de que esta pantalla ya lo había leído. En un
+   color que no usa nada más —ni el reloj, ni lo para llevar, ni la
+   menestra— para que no se confunda con ninguna otra cosa.
+   ------------------------------------------------------------ */
+
+.ticket-editado {
+    background: #3a1746;
+    border: 1px solid #ab47bc;
+    border-radius: 10px;
+    color: #f3e5f5;
+    font-size: 1rem;
+    line-height: 1.35;
+    padding: 8px 12px;
+    margin-bottom: 12px;
+}
+
+.ted-vez + .ted-vez { border-top: 1px solid #7b3a8c; margin-top: 7px; padding-top: 7px; }
+.ted-vez b { color: #e9a9f5; font-size: 0.85rem; letter-spacing: 0.5px; }
+.ted-vez span { display: block; }
+
+.ti-editado {
+    display: block;
+    color: #e9c3f1;
+    font-size: 0.85rem;
+    margin-top: 4px;
+}
+
+.ti-editado b {
+    background: #ab47bc;
+    border-radius: 5px;
+    color: #fff;
+    font-size: 0.7rem;
+    letter-spacing: 0.5px;
+    padding: 2px 7px;
+    margin-right: 4px;
 }
 
 /* Los cubiertos los lee el que sirve los platos, de pasada y sin tocar
@@ -1592,7 +1695,11 @@
     opacity: 0;
     pointer-events: none;
     transition: opacity 0.2s, transform 0.2s;
-    max-width: 90vw;
+    /* Sin este ancho, partir de la mitad de la pantalla lo dejaba en la
+       otra mitad: un aviso largo salía en ocho renglones y tapaba lo que
+       venía a explicar. */
+    width: max-content;
+    max-width: min(90vw, 460px);
     text-align: center;
 }
 
@@ -2170,6 +2277,7 @@ body.hay-nuevo::after {
 }
 
 .smesa-num { font-size: 2.4rem; font-weight: 700; line-height: 1; }
+.smesa-num.nombre { font-size: 1.15rem; line-height: 1.15; text-align: center; overflow-wrap: anywhere; }
 .smesa-libre { font-size: 0.75rem; }
 
 .smesa.ocupada {
@@ -2284,6 +2392,7 @@ body.hay-nuevo::after {
     }
 
     .smesa-num { font-size: 2.8rem; }
+    .smesa-num.nombre { font-size: 1.5rem; }
     .smesa-cub { font-size: 1.05rem; }
     .smesa-turno { min-width: 30px; height: 30px; line-height: 28px; font-size: 1.05rem; }
 }
@@ -2535,6 +2644,7 @@ body.hay-nuevo::after {
     cursor: pointer;
 }
 .rev-mesa.on { background: #FFC107; border-color: #FFC107; color: #111; }
+.rev-mesa.nombre { grid-column: span 2; aspect-ratio: auto; min-height: 46px; font-size: 0.9rem; padding: 4px 6px; overflow-wrap: anywhere; }
 
 .rev-linea { display: flex; justify-content: space-between; gap: 10px; padding: 5px 0; font-size: 0.95rem; }
 .rev-total { border-top: 1px solid #2a2a2a; margin-top: 6px; padding-top: 10px; font-weight: 700; color: #FFC107; }

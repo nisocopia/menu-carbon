@@ -11,8 +11,11 @@ const Store = (() => {
     const K = {
         overrides: NS + 'overrides',   // cambios de precio / agotados hechos por el gerente
         stock:     NS + 'stock',       // cuánto hay de cada producto, puesto por el gerente
+        mesas:     NS + 'mesas',       // las mesas del local, si el gerente las cambió
+        platos:    NS + 'platos',      // los platos que creó el gerente desde el panel
         espejo:    NS + 'stock_visto', // cuántos quedan, publicado para la carta del comensal
         config:    NS + 'config',      // datos del local editados desde el panel
+        porGuardar: NS + 'por_guardar', // lo que cambió el gerente y todavía va camino a la nube
         pedidos:   NS + 'pedidos',     // historial de pedidos
         vistas:    NS + 'vistas',      // cuántas veces se vio cada plato
         pedidoAct: NS + 'pedido_activo',
@@ -56,19 +59,74 @@ const Store = (() => {
         return read(K.overrides, {});
     }
 
-    /** Devuelve el MENÚ base con los cambios del gerente ya aplicados. */
-    function getMenu() {
+    /* Los acompañantes que se marcan en la ficha de un plato. Las dos
+       menestras van por separado: un plato puede salir solo con lenteja.
+       Si salen las dos, se pregunta al tomar el pedido, como siempre. */
+    const clasesDeMenestra = () => Object.keys((typeof MENESTRAS !== 'undefined' && MENESTRAS) || {});
+
+    /** De { arroz: true, lenteja: true… } a lo que entiende el resto del sistema. */
+    function acompanantesDe(acomp) {
+        const menestras = clasesDeMenestra().filter(k => acomp[k]);
+        return {
+            menestras,
+            guarnicion: Object.keys((typeof GUARNICIONES !== 'undefined' && GUARNICIONES) || {})
+                .filter(g => g === 'menestra' ? menestras.length : acomp[g])
+        };
+    }
+
+    /**
+     * El plato como quedó después de lo que le cambió el gerente.
+     *
+     * El término ("jugosa", "bien cocida") solo se pregunta en la carne de
+     * la parrilla, así que si se le cambia la proteína se mira otra vez.
+     */
+    function conCambios(plato, cambios, esNuevo) {
+        const { acomp, ...resto } = cambios || {};
+        const p = { ...plato, ...resto, ...(acomp ? acompanantesDe(acomp) : {}) };
+        if (esNuevo || resto.usa) p.termino = p.usa === 'carne' && p.estacion === 'asador';
+        return p;
+    }
+
+    /**
+     * TODO el menú: el que viene escrito en menu-data.js, los platos que
+     * creó el gerente y los que desactivó, con sus cambios puestos.
+     *
+     * Desactivar no es borrar: un plato desactivado tiene pedidos hechos,
+     * está en la contabilidad y puede estar ahora mismo en la parrilla.
+     * Esto es para preguntar QUÉ ES un plato; para lo que se puede pedir
+     * está getMenu().
+     */
+    function getMenuCompleto() {
         const ov = getOverrides();
+        const nuevos = read(K.platos, {}) || {};
+        // Al descargar menu-data.js los nuevos quedan escritos ahí: no salen dos veces
+        const escritos = new Set(MENU.flatMap(c => c.platos.map(p => p.id)));
         return MENU.map(cat => ({
             ...cat,
-            platos: cat.platos.map(p => ({ ...p, ...(ov[p.id] || {}) }))
+            platos: cat.platos
+                .map(p => conCambios({ estacion: cat.estacion, ...p }, ov[p.id]))
+                .concat(Object.keys(nuevos)
+                    .filter(id => nuevos[id] && nuevos[id].cat === cat.id && !escritos.has(id))
+                    .sort((a, b) => (nuevos[a].creado || 0) - (nuevos[b].creado || 0))
+                    .map(id => {
+                        const { cat: _, creado, acomp, ...ficha } = nuevos[id];
+                        return conCambios({ id, img: '', ...ficha, ...(acomp ? acompanantesDe(acomp) : {}), nuevo: true },
+                                          ov[id], true);
+                    }))
         }));
     }
 
-    /** Lista plana de todos los platos (ya con cambios aplicados). */
-    function getPlatos() {
-        return getMenu().flatMap(c => c.platos.map(p => ({ ...p, categoria: c.nombre, catId: c.id })));
+    /** Lo que se puede pedir hoy: sin lo que el gerente desactivó. */
+    function getMenu() {
+        return getMenuCompleto()
+            .map(cat => ({ ...cat, platos: cat.platos.filter(p => !p.inactivo) }))
+            .filter(cat => cat.platos.length);
     }
+
+    const enLista = menu => menu.flatMap(c => c.platos.map(p => ({ ...p, categoria: c.nombre, catId: c.id })));
+
+    /** Lista plana de los platos que se pueden pedir (ya con cambios aplicados). */
+    const getPlatos = () => enLista(getMenu());
 
     /**
      * Lo que ve el comensal. Deja fuera las categorías marcadas como
@@ -85,31 +143,526 @@ const Store = (() => {
         return getMenu().filter(c => !c.soloMesero);
     }
 
-    function getPlatosPublicos() {
-        return getMenuPublico().flatMap(c => c.platos.map(p => ({ ...p, categoria: c.nombre, catId: c.id })));
+    const getPlatosPublicos = () => enLista(getMenuPublico());
+
+    /* Se pregunta por un plato cientos de veces en cada dibujo de la
+       pantalla. Se arma una lista por id y se guarda hasta que cambie algo
+       de lo que la compone. */
+    let ficha = null;
+    function fichas() {
+        let firma = '';
+        try { firma = localStorage.getItem(K.overrides) + '|' + localStorage.getItem(K.platos); } catch (e) { /* sin almacén */ }
+        if (!ficha || ficha.firma !== firma) {
+            ficha = { firma, platos: new Map(), categorias: new Map() };
+            getMenuCompleto().forEach(c => c.platos.forEach(p => {
+                ficha.platos.set(p.id, { ...p, categoria: c.nombre, catId: c.id });
+                ficha.categorias.set(p.id, c);
+            }));
+        }
+        return ficha;
     }
 
+    /** Qué plato es ese, esté o no a la venta. */
     function findPlato(id) {
-        return getPlatos().find(p => p.id === id) || null;
+        const p = fichas().platos.get(id);
+        return p ? { ...p } : null;
     }
 
+    /** La categoría de un plato, con sus reglas. */
+    const findCategoria = platoId => fichas().categorias.get(platoId) || null;
+
+    /* ---------------- LAS MESAS ----------------
+
+       Mientras el gerente no toque nada son las de siempre, de la 1 a la
+       que diga menu-data.js. La primera vez que cambia una, se escriben
+       todas en la nube, y desde ahí la lista es esa.
+
+       CADA MESA TIENE UN NÚMERO POR DENTRO Y UN NOMBRE POR FUERA. El de
+       adentro es el que llevan los pedidos, las cuentas y los códigos QR,
+       y no cambia nunca: así una mesa que hoy se llama "Terraza" se puede
+       renombrar con la gente sentada sin que se pierda su cuenta. El de
+       fuera es el único que se enseña. En las mesas de siempre son el
+       mismo; una con nombre toma un número libre desde el 99 para abajo.
+       -------------------------------------------- */
+
+    const esNumero = t => /^\d+$/.test(t);
+
+    /**
+     * Lo que hace que dos mesas sean LA MISMA: "Mesa 5", "5" y "05";
+     * "Terraza", "terraza" y "TERRÁZA". La nube tiene una lista con estas
+     * claves, y es la que no deja repetir aunque dos celulares creen la
+     * misma mesa a la vez.
+     */
+    const claveDeMesa = nombre => String(nombre).toLowerCase()
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim()
+        .replace(/^mesa\s+/, '')
+        .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+        .replace(/^0+(?=\d+$)/, '');
+
+    /**
+     * Todas, también las desactivadas: las numeradas primero y en orden.
+     * `conNombre` es para el dibujo: "Terraza" no cabe con la letra de un "3".
+     */
+    function getMesas() {
+        const guardadas = read(K.mesas, {}) || {};
+        const nums = Object.keys(guardadas).filter(n => guardadas[n] && guardadas[n].nombre);
+        if (!nums.length) {
+            return Array.from({ length: Number(getConfig().mesas) || 11 }, (_, i) =>
+                ({ n: i + 1, nombre: String(i + 1), clave: String(i + 1), activa: true, conNombre: false }));
+        }
+        return nums.map(n => ({ n: Number(n), nombre: String(guardadas[n].nombre), clave: guardadas[n].clave,
+                                activa: guardadas[n].activa !== false, conNombre: !esNumero(guardadas[n].nombre) }))
+            .sort((a, b) => esNumero(a.nombre) && esNumero(b.nombre) ? a.nombre - b.nombre
+                : esNumero(a.nombre) !== esNumero(b.nombre) ? (esNumero(a.nombre) ? -1 : 1)
+                : a.nombre.localeCompare(b.nombre, 'es'));
+    }
+
+    /** Lo que va dentro del botón de la mesa: "3" o "Terraza". */
+    function rotuloMesa(n) {
+        const m = getMesas().find(x => x.n === Number(n));
+        return m ? m.nombre : String(n);
+    }
+
+    /** Cómo se dice: "Mesa 3", o "Terraza" a secas. */
+    function nombreMesa(n) {
+        const r = rotuloMesa(n);
+        return esNumero(r) ? 'Mesa ' + r : r;
+    }
+
+    /** En medio de una frase: "la mesa 3", o "Terraza". */
+    const laMesa = n => nombreMesa(n).replace(/^Mesa (\d+)$/, 'la mesa $1');
+
+    /** Cómo empieza el código del pedido: "M3", o el nombre. */
+    function siglaMesa(n) {
+        const r = rotuloMesa(n);
+        return esNumero(r) ? 'M' + r : r;
+    }
+
+    /**
+     * Crea una mesa o cambia una que ya está.
+     *
+     * No va por la cola de los números: aquí importa saber YA si se pudo.
+     * Una mesa repetida la rechaza la nube, y eso hay que decirlo con el
+     * formulario todavía abierto.
+     *
+     * @param otraVez  ya se intentó y ese número de adentro lo acababa de
+     *        tomar otra mesa: se toma el siguiente libre.
+     */
+    async function guardarMesa({ n, nombre, activa }, otraVez) {
+        // "Mesa 12" es la 12; "Mesa Alta" se llama así
+        const texto = String(nombre || '').trim().replace(/\s+/g, ' ').replace(/^mesa (\d+)$/i, '$1')
+            .replace(/^0+(?=\d+$)/, '');
+        const clave = claveDeMesa(texto);
+        if (!clave) return { ok: false, motivo: 'Escribe el número o el nombre de la mesa.' };
+        // El 0 es "para llevar" en todos los pedidos: una mesa así se confundiría
+        if (clave === '0') return { ok: false, motivo: 'Las mesas se numeran desde la 1.' };
+        if (texto.length > 20 || clave.length > 20) return { ok: false, motivo: 'Ese nombre es muy largo: 20 letras como máximo.' };
+        if (/[<>]/.test(texto)) return { ok: false, motivo: 'El nombre no puede llevar < ni >.' };
+
+        const repetida = () => {
+            const otra = getMesas().find(m => m.clave === clave && m.n !== n);
+            return otra && { ok: false, motivo: `Ya existe ${nombreMesa(otra.n)}` +
+                (otra.activa ? '.' : ', pero está desactivada: actívala en vez de crear otra.') };
+        };
+        if (repetida()) return repetida();
+
+        const mesas = getMesas();
+        const usados = mesas.map(m => m.n);
+        const propio = esNumero(texto) && texto >= 1 && texto <= 99 && !usados.includes(Number(texto)) ? Number(texto) : 0;
+        const suyo = n || propio || Array.from({ length: 99 }, (_, i) => 99 - i).find(x => !usados.includes(x));
+        if (!suyo) return { ok: false, motivo: 'Ya hay 99 mesas, que es lo máximo.' };
+
+        const cambios = {};
+        const poner = m => {
+            cambios['mesas/' + m.n] = { nombre: m.nombre, clave: m.clave, activa: m.activa };
+            cambios['mesasClaves/' + m.clave] = String(m.n);
+        };
+        // La primera vez se escriben todas: hasta ahora solo eran un número en el código
+        if (!Object.keys(read(K.mesas, {}) || {}).length) mesas.forEach(poner);
+
+        const antes = mesas.find(m => m.n === suyo);
+        if (antes && antes.clave !== clave) cambios['mesasClaves/' + antes.clave] = null;
+        poner({ n: suyo, nombre: texto, clave, activa: activa !== false });
+
+        const r = await mandarAlMenu(cambios);
+        if (r.ok) return { ok: true, n: suyo };
+        // Si otro celular creó la misma hace un segundo, el motivo es ese
+        if (repetida()) return repetida();
+        const ocupado = !n && getMesas().some(m => m.n === suyo) && !usados.includes(suyo);
+        return ocupado && !otraVez ? guardarMesa({ nombre, activa }, true) : r;
+    }
+
+    /* ---------------- LOS PLATOS DEL GERENTE ---------------- */
+
+    /* La primera letra del id dice si se cocina: las reglas de la nube no
+       pueden leer el menú, y de ahí sacan qué se bloquea en la parrilla.
+       'r' es una porción y 'b' una bebida, que se piden a cualquier hora;
+       todo lo demás se cocina. Igual que en menu-data.js. */
+    const PREFIJO = { porciones: 'rn', bebidas: 'bn' };
+    const nuevoIdPlato = cat => (PREFIJO[cat] || 'n') + Date.now().toString(36) +
+                                Math.random().toString(36).slice(2, 6);
+
+    /** Un plato que no estaba en la carta. Con el mismo id se puede repetir sin duplicar. */
+    const crearPlato = (id, f) => mandarAlMenu({ ['platos/' + id]: { ...f, creado: horaNube() } });
+
+    /**
+     * Le cambia a un plato solo los campos que se le pasan, sea de los de
+     * siempre o de los que creó el gerente. La ficha original no se toca:
+     * los cambios van encima, y por eso se pueden deshacer.
+     *
+     * @param cat  a qué categoría pasa. Solo la de un plato nuevo, que es
+     *        la única que está en la nube y no en menu-data.js.
+     */
+    function cambiarPlato(id, campos, cat) {
+        const cambios = {};
+        Object.keys(campos).forEach(c => { cambios[`overrides/${id}/${c}`] = campos[c]; });
+        if (cat) cambios[`platos/${id}/cat`] = cat;
+        return mandarAlMenu(cambios);
+    }
+
+    /** Varios datos del menú de un solo golpe: o entran todos, o ninguno. */
+    async function mandarAlMenu(cambios) {
+        if (typeof Sync === 'undefined' || !Sync.activo) {
+            aplicarMenuRemoto(cambios, '/', true);      // un local sin nube: en su aparato
+            return { ok: true };
+        }
+        if (!Sync.haySesion()) return { ok: false, motivo: SIN_SESION };
+
+        const rutas = Object.keys(cambios).map(k => 'menu/' + k);
+
+        /* "Deshacer los cambios" escribe la rama entera. Si todavía no ha
+           salido va primero: saliendo después, borraría esto. */
+        const falta = () => porGuardar().some(g => !g.hecho && rutas.some(r => abarca(g, r)));
+        if (falta()) {
+            tropiezos = 0;
+            await vaciarGuardado();
+            if (falta()) return { ok: false, motivo: 'Todavía se está guardando lo anterior. Vuelve a intentarlo.' };
+        }
+
+        // Lo que estuviera esperando para esos mismos sitios ya es viejo
+        porGuardar().filter(g => rutas.indexOf(g.ruta) >= 0).forEach(g => { cambiarPendiente(g.id, null); marcar(g.ruta, null); });
+        rutas.forEach(soltarLoDeAfuera);
+
+        const r = await Sync.enviar('menu', cambios, 'PATCH');
+        if (r.ok) { aplicarMenuRemoto(cambios, '/', true); return { ok: true }; }
+
+        const motivo = Sync.fallo() || 'La nube no respondió.';
+        const m = await Sync.leer('menu');              // qué hay de verdad
+        if (m === undefined) return { ok: false, motivo };
+        aplicarMenuRemoto(m, '/', false);
+        // Quedarse sin respuesta no es lo mismo que no haber llegado
+        const llego = !r.status && Object.keys(cambios).every(k => iguales(loQueTrae(m, '/', k), cambios[k]));
+        return llego ? { ok: true } : { ok: false, motivo };
+    }
+
+    /* CADA CAMPO EN SU SITIO, no la lista entera de cambios.
+
+       Se mandaban todos los platos con cada precio. El que tenía el panel
+       abierto desde la tarde, con un agotado que ya no era verdad,
+       cambiaba un precio y volvía a apagar el plato en todo el local. */
     function setOverride(platoId, patch) {
         const ov = getOverrides();
         ov[platoId] = Object.assign(ov[platoId] || {}, patch);
         write(K.overrides, ov);
-        subirOverrides(ov);
+        Object.keys(patch).forEach(campo =>
+            guardarEnNube(`menu/overrides/${platoId}/${campo}`, patch[campo]));
     }
 
+    /* Un plato desactivado sigue desactivado: "deshacer mis cambios" es
+       para los precios y los agotados, y no puede volver a poner a la
+       venta, sin avisar, algo que el local ya no hace. */
     function resetOverrides() {
-        localStorage.removeItem(K.overrides);
-        subirOverrides({});
+        const quedan = {};
+        Object.entries(getOverrides()).forEach(([id, o]) => {
+            if (o && typeof o.inactivo === 'boolean') quedan[id] = { inactivo: o.inactivo };
+        });
+        write(K.overrides, quedan);
+        guardarEnNube('menu/overrides', Object.keys(quedan).length ? quedan : null);
     }
 
-    /** Publica los cambios para todos los celulares (si hay nube). */
-    function subirOverrides(ov) {
-        if (typeof Sync !== 'undefined' && Sync.activo && Sync.haySesion()) {
-            Sync.guardar('menu/overrides', ov);
+    /* ------------------------------------------------------------
+       QUE LO QUE ESCRIBE EL GERENTE SE QUEDE ESCRITO
+
+       Un número del panel se mandaba UNA vez y ya. Si el wifi parpadeaba
+       en ese segundo no salía, y el siguiente aviso de la nube —que
+       seguía teniendo el de antes— lo borraba de la pantalla. "Hay que
+       ponerlo varias veces" era, la mitad de las veces, esto.
+
+       Ahora todo lo que cambia el gerente pasa por aquí:
+
+         · EN ORDEN Y DE UNO EN UNO. Escribir 12 y corregirlo a 15 eran
+           dos envíos sueltos: si el primero tardaba más, ganaba el 12.
+
+         · SE INSISTE HASTA QUE ENTRA, aunque se cambie de pantalla o se
+           recargue. Solo se deja de insistir si la nube dice que NO se
+           puede: entonces se dice por qué y se vuelve a poner lo que de
+           verdad hay.
+
+         · LO MÍO VA ENCIMA MIENTRAS TANTO. Lo que llega de la nube se
+           guarda, pero sobre lo que todavía no entró se vuelve a poner lo
+           que escribió el gerente. Se suelta cuando la nube lo repite, que
+           es la señal de que ya lo tiene.
+
+       La lista vive en el almacén del aparato y no en la memoria: la
+       comanda y el panel abiertos en el mismo celular comparten almacén, y
+       la comanda, que pregunta por el menú cada seis segundos, también
+       tiene que respetar lo que va en camino.
+       ------------------------------------------------------------ */
+
+    const INSISTIR  = [2000, 5000, 10000, 20000, 30000];
+    const SE_SUELTA = 10000;               // si la nube no lo repite, se suelta igual
+    const VALE_POR  = 2 * 3600 * 1000;     // lo de una visita anterior, hasta cuándo se manda
+
+    // Qué parte del almacén corresponde a cada rama de la nube
+    const RAMAS = {
+        [K.overrides]: 'menu/overrides',
+        [K.stock]:     'menu/stock'
+    };
+    const claveDe = ruta => Object.keys(RAMAS).find(k => (ruta + '/').indexOf(RAMAS[k] + '/') === 0);
+    const dentroDe = ruta => ruta.slice(RAMAS[claveDe(ruta)].length) || '/';
+
+    const comoVan   = {};      // ruta -> { estado, motivo, valor }
+    const esperando = {};      // id del envío -> a quién avisarle si salió
+    let avisarGuardado = () => {};
+    let ocupado   = false;     // ya hay una vuelta mandando la lista
+    let enElAire  = null;      // el envío que está viajando ahora mismo
+    let tropiezos = 0;
+    let relojGuardar = null;
+
+    const hayNube = () => typeof Sync !== 'undefined' && Sync.activo && Sync.haySesion();
+
+    /** La hora de la nube si se sabe; si no, la de este aparato. */
+    const horaNube = () => (typeof Sync !== 'undefined' && Sync.ahora) ? Sync.ahora() : Date.now();
+
+    const porGuardar = () => read(K.porGuardar, []);
+    const vigente = g => g.hecho ? Date.now() - g.hecho < SE_SUELTA : horaNube() - g.cuando < VALE_POR;
+
+    function cambiarPendiente(id, cambios) {
+        write(K.porGuardar, porGuardar()
+            .map(g => g.id === id ? (cambios && Object.assign(g, cambios)) : g)
+            .filter(Boolean));
+    }
+
+    /* Lo que la nube ya tiene se cuida unos segundos, por si detrás llega
+       un aviso viejo. Pero si era la rama entera —"deshacer los cambios"—
+       y ahora se cambia algo de adentro, cuidarlo taparía lo nuevo. */
+    const abarca = (g, ruta) => ruta.indexOf(g.ruta + '/') === 0;
+    const soltarLoDeAfuera = ruta =>
+        porGuardar().filter(g => g.hecho && abarca(g, ruta)).forEach(g => cambiarPendiente(g.id, null));
+
+    function contestar(id, salio) {
+        if (esperando[id]) esperando[id](salio);
+        delete esperando[id];
+    }
+
+    /**
+     * Cómo va ese dato: 'guardando', 'guardado', 'reintentando' o 'error'
+     * con su motivo. `null` si desde que se abrió la pantalla nadie lo tocó.
+     */
+    const comoVa = ruta => comoVan[ruta] || null;
+
+    function marcar(ruta, estado, motivo, valor) {
+        if (estado) comoVan[ruta] = { estado, motivo: motivo || '', valor };
+        else delete comoVan[ruta];
+        avisarGuardado(ruta, comoVan[ruta] || null);
+    }
+
+    /**
+     * Deja un dato en su sitio de la nube. `null` lo borra.
+     *
+     * Devuelve si entró AL PRIMER INTENTO. Que no haya entrado no quiere
+     * decir que se perdiera: se sigue insistiendo, y cómo va se pregunta
+     * con comoVa().
+     */
+    function guardarEnNube(ruta, valor) {
+        // Un local sin nube guarda en su aparato, y ahí ya está guardado
+        if (typeof Sync === 'undefined' || !Sync.activo) {
+            marcar(ruta, 'guardado');
+            return Promise.resolve(false);
         }
+        if (!Sync.haySesion()) return noSePudo(ruta, valor, SIN_SESION).then(() => false);
+
+        const g = {
+            id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
+            ruta, valor: valor === undefined ? null : valor,
+            cuando: (valor && valor.puesto) || horaNube()
+        };
+        soltarLoDeAfuera(ruta);
+        // Lo que estaba pendiente para ese mismo sitio ya no hace falta
+        const sobra = x => x.ruta === ruta || x.ruta.indexOf(ruta + '/') === 0;
+        const cola = porGuardar();
+        write(K.porGuardar, cola.filter(x => !sobra(x)).concat(g));
+        cola.filter(sobra).forEach(x => {
+            if (x.ruta !== ruta) delete comoVan[x.ruta];
+            if (x.id !== enElAire) contestar(x.id, false);
+        });
+
+        marcar(ruta, 'guardando');
+        const salio = new Promise(r => { esperando[g.id] = r; });
+        vaciarGuardado();
+        return salio;
+    }
+
+    const SIN_SESION = 'Se cerró la sesión. Vuelve a entrar con tu correo y clave.';
+
+    /**
+     * La nube dijo que no. La pantalla no puede quedarse enseñando algo que
+     * la nube no tiene: se pregunta qué hay de verdad y se pone eso.
+     */
+    async function noSePudo(ruta, valor, motivo) {
+        const real = await Sync.leer(ruta);
+        if (porGuardar().some(g => g.ruta === ruta)) return;    // ya escribió otra cosa
+        if (real !== undefined) aplicarAviso(claveDe(ruta), real, dentroDe(ruta), false);
+        marcar(ruta, 'error', motivo, valor);
+    }
+
+    async function vaciarGuardado() {
+        if (ocupado || !hayNube()) return;
+        ocupado = true;
+        clearTimeout(relojGuardar);
+        try {
+            let g;
+            while ((g = porGuardar().find(x => !x.hecho && vigente(x)))) {
+                enElAire = g.id;
+                const r = await mandarUno(g).catch(() => ({ ok: false, status: 0 }));
+                enElAire = null;
+
+                // ¿Sigue siendo lo último, o mientras viajaba se escribió otra cosa?
+                const mio = porGuardar().find(x => x.id === g.id);
+                contestar(g.id, r.ok);
+
+                if (r.ok) {
+                    tropiezos = 0;
+                    if (!mio) continue;
+                    // Si la nube ya lo repitió antes de contestar, no hay nada que cuidar
+                    cambiarPendiente(g.id, mio.eco || r.gano ? null : { hecho: Date.now() });
+                    if (r.gano) aplicarAviso(claveDe(g.ruta), r.gano, dentroDe(g.ruta), false);
+                    marcar(g.ruta, r.gano ? null : 'guardado');
+                    continue;
+                }
+
+                const cerrada = !Sync.haySesion();
+                if (cerrada || [400, 401, 403, 404].indexOf(r.status) >= 0) {
+                    if (!mio) continue;
+                    const motivo = cerrada ? SIN_SESION : Sync.fallo();
+                    cambiarPendiente(g.id, null);
+                    await noSePudo(g.ruta, g.valor, motivo);
+                    continue;
+                }
+
+                // No llegó. Se queda en la lista y se vuelve a intentar solo.
+                const motivo = Sync.fallo();
+                porGuardar().filter(x => !x.hecho).forEach(x => {
+                    cambiarPendiente(x.id, { intentos: (x.intentos || 0) + 1 });
+                    marcar(x.ruta, 'reintentando', motivo);
+                });
+                relojGuardar = setTimeout(vaciarGuardado,
+                    INSISTIR[Math.min(tropiezos++, INSISTIR.length - 1)]);
+                return;
+            }
+        } finally {
+            ocupado = false;
+        }
+    }
+
+    /**
+     * Un número de la nevera que lleva rato esperando se compara antes de
+     * mandarlo: si otro celular puso después uno más nuevo, el bueno es
+     * ese, y el que se quedó sin red no puede venir a pisarlo.
+     */
+    async function mandarUno(g) {
+        if (g.intentos && claveDe(g.ruta) === K.stock) {
+            const hay = await Sync.leer(g.ruta);
+            if (hay === undefined) return { ok: false, status: 0 };
+            if (hay && hay.puesto > g.cuando) return { ok: true, status: 200, gano: hay };
+        }
+        return Sync.enviar(g.ruta, g.valor, 'PUT');
+    }
+
+    /** Volver a intentarlo ya, sin esperar el turno. */
+    function reintentarGuardar() { tropiezos = 0; vaciarGuardado(); }
+
+    /**
+     * Lo que se quedó a medio camino al cambiar de pantalla o al recargar.
+     *
+     * Lo llama cualquier pantalla del local al abrirse: el asador pone el
+     * pollo en el panel y vuelve a la parrilla sin esperar, y es la
+     * parrilla la que termina de mandarlo. Lo de hace horas ya no se
+     * manda —pudo cambiar mil veces desde entonces— y el panel lo dice.
+     */
+    function retomarGuardado(enPanel) {
+        porGuardar().filter(g => !g.hecho).forEach(g => {
+            if (vigente(g)) {
+                cambiarPendiente(g.id, { intentos: (g.intentos || 0) + 1 });
+                marcar(g.ruta, 'guardando');
+            } else if (enPanel) {
+                cambiarPendiente(g.id, null);
+                marcar(g.ruta, 'error', 'Se quedó sin enviar porque no hubo conexión.', g.valor);
+            }
+        });
+        vaciarGuardado();
+    }
+
+    if (typeof window !== 'undefined' && window.addEventListener) {
+        window.addEventListener('online', reintentarGuardar);
+    }
+
+    /**
+     * Lo que trae ese aviso para ese sitio. `undefined` si no lo alcanza:
+     * un aviso del pollo no dice nada de la carne.
+     */
+    function loQueTrae(dato, ruta, sitio) {
+        const r = String(ruta || '/').split('/').filter(Boolean);
+        const s = sitio.split('/').filter(Boolean);
+        if (!r.slice(0, s.length).every((x, i) => x === s[i])) return undefined;
+        if (r.length > s.length) return NaN;            // cambió algo de adentro
+        const v = s.slice(r.length).reduce((n, x) => (n && typeof n === 'object') ? n[x] : null, dato);
+        return v === undefined ? null : v;
+    }
+
+    /** Sin importar en qué orden vengan los campos. */
+    function iguales(a, b) {
+        if (a === b) return true;
+        if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+        const ka = Object.keys(a), kb = Object.keys(b);
+        return ka.length === kb.length && ka.every(k => iguales(a[k], b[k]));
+    }
+
+    /**
+     * Guarda lo que avisó la nube y vuelve a poner encima lo que el gerente
+     * escribió y todavía no ha entrado.
+     */
+    function aplicarRemoto(clave, dato, ruta, esRetoque) {
+        aplicarAviso(clave, dato, ruta, esRetoque);
+
+        const cola = porGuardar();
+        if (!cola.length) return;          // lo normal en todos los demás celulares
+
+        // Un retoque es lo mismo que varios avisos, uno por campo
+        const avisos = esRetoque
+            ? Object.keys(dato || {}).map(k => [`${ruta || ''}/${k}`, dato[k]])
+            : [[ruta, dato]];
+
+        cola.filter(g => claveDe(g.ruta) === clave).forEach(g => {
+            if (!vigente(g)) { if (g.hecho) cambiarPendiente(g.id, null); return; }
+            const sitio = dentroDe(g.ruta);
+
+            avisos.forEach(([r, d]) => {
+                const llego = loQueTrae(d, r, sitio);
+                if (llego === undefined) return;
+
+                // Otro celular puso después un número más nuevo: manda ese
+                if (llego && llego.puesto > g.cuando) {
+                    cambiarPendiente(g.id, null);
+                    marcar(g.ruta, null);
+                    return;
+                }
+                // La nube repitió lo mío: ya lo tiene, y desde aquí manda ella
+                if (iguales(llego, g.valor)) { cambiarPendiente(g.id, g.hecho ? null : { eco: true }); return; }
+
+                aplicarAviso(clave, g.valor, sitio, false);
+            });
+        });
     }
 
     /* ------------------------------------------------------------
@@ -163,6 +716,49 @@ const Store = (() => {
         write(clave, todo);
     }
 
+    /* Lo que trae la rama 'menu' y dónde se guarda cada cosa. La lista de
+       claves de las mesas no: solo le sirve a la nube, para no repetir. */
+    const DEL_MENU = { overrides: K.overrides, stock: K.stock, mesas: K.mesas, platos: K.platos };
+
+    /**
+     * Reparte lo que avisa la rama 'menu': agotados y precios, lo que hay
+     * hoy, las mesas y los platos nuevos. Todo llega por una sola conexión.
+     *
+     * LA RUTA HAY QUE PASARLA. Firebase avisa del hijo que cambió, no de la
+     * rama entera, y tomar un hijo por la rama entera borra todo lo demás.
+     *
+     *   ruta "/"               todo el menú: { overrides, stock, mesas… }
+     *   ruta "/stock/pollo"    solo el pollo
+     *   retoque en "/stock"    varios campos sueltos de esa rama
+     *
+     * Un retoque es lo mismo que varios avisos completos, uno por campo, y
+     * así se trata: cada campo con su ruta entera.
+     *
+     * @param solo  qué partes interesan, si no son todas. La carta del
+     *        comensal no usa el stock: su celular no puede restar.
+     * @returns si de verdad cambió algo: quien pregunta cada tanto no
+     *        tiene por qué volver a dibujar cada vez.
+     */
+    function aplicarMenuRemoto(datos, ruta, esRetoque, solo) {
+        const quiere = k => DEL_MENU[k] && (!solo || solo.indexOf(k) >= 0);
+        const comoEsta = () => JSON.stringify(Object.values(DEL_MENU).map(k => read(k, null)));
+        const antes = comoEsta();
+        const base = String(ruta || '/').split('/').filter(Boolean);
+        const avisos = esRetoque
+            ? Object.keys(datos || {}).map(k => [base.concat(k.split('/').filter(Boolean)), datos[k]])
+            : [[base, datos]];
+
+        avisos.forEach(([partes, dato]) => {
+            if (!partes.length) {
+                Object.keys(DEL_MENU).filter(quiere).forEach(k =>
+                    aplicarRemoto(DEL_MENU[k], dato && dato[k], '/', false));
+                return;
+            }
+            if (quiere(partes[0])) aplicarRemoto(DEL_MENU[partes[0]], dato, '/' + partes.slice(1).join('/'), false);
+        });
+        return comoEsta() !== antes;
+    }
+
     /**
      * Guarda los cambios que llegan de la nube sin volver a subirlos,
      * para no entrar en un ciclo.
@@ -172,7 +768,7 @@ const Store = (() => {
      * tiene que pasar la ruta y el aviso tal como se los dio la nube.
      */
     function aplicarOverridesRemotos(ov, ruta, esRetoque) {
-        aplicarAviso(K.overrides, ov, ruta, esRetoque);
+        aplicarRemoto(K.overrides, ov, ruta, esRetoque);
     }
 
     /* La ficha del local no se borra por un aviso vacío: si la rama
@@ -209,15 +805,9 @@ const Store = (() => {
     function setStock(producto, hay) {
         const s = getStock();
         if (hay === null || hay === '' || isNaN(hay)) delete s[producto];
-        else s[producto] = { hay: Math.max(0, Math.floor(Number(hay))), puesto: Date.now() };
+        else s[producto] = { hay: Math.max(0, Math.floor(Number(hay))), puesto: horaNube() };
         write(K.stock, s);
 
-        /* Se devuelve SI LLEGÓ A LA NUBE, y hay que mirarlo. Los demás
-           celulares preguntan por el menú cada pocos segundos y se
-           quedan con lo que diga la nube: si esta escritura no salió
-           —las reglas sin actualizar, por ejemplo— el número que acaba
-           de escribir el gerente desaparece solo a los seis segundos, sin
-           un solo mensaje. Eso es peor que no dejarlo escribir. */
         /* SOLO ESE PRODUCTO, no la nevera entera.
 
            Mandándola entera, poner el pollo y enseguida la carne salían
@@ -226,9 +816,7 @@ const Store = (() => {
            lo que hay" y la carne desaparecía de la pantalla. Y si la
            segunda no salía, se perdía también en la nube. Escribiendo
            cada uno en su sitio, un número no puede pisar a otro. */
-        const salio = (typeof Sync !== 'undefined' && Sync.activo && Sync.haySesion())
-            ? Sync.guardar('menu/stock/' + producto, s[producto] || null)
-            : Promise.resolve(false);
+        const salio = guardarEnNube('menu/stock/' + producto, s[producto] || null);
 
         return { valor: s[producto] || null, salio };
     }
@@ -236,13 +824,11 @@ const Store = (() => {
     /** Quitar todos los números de una vez: una sola escritura, no una por producto. */
     function quitarStock() {
         write(K.stock, {});
-        return (typeof Sync !== 'undefined' && Sync.activo && Sync.haySesion())
-            ? Sync.guardar('menu/stock', null)
-            : Promise.resolve(false);
+        return guardarEnNube('menu/stock', null);
     }
 
     function aplicarStockRemoto(s, ruta, esRetoque) {
-        aplicarAviso(K.stock, s, ruta, esRetoque);
+        aplicarRemoto(K.stock, s, ruta, esRetoque);
     }
 
     /* El espejo para la carta del comensal.
@@ -413,7 +999,6 @@ const Store = (() => {
     function getStats(pedidosDados, vistasDadas) {
         const pedidos = pedidosDados || getPedidos();
         const vistas  = vistasDadas  || getVistas();
-        const platos  = getPlatos();
 
         const vendidos = {};   // platoId -> { cantidad, total }
         let ingresos = 0;
@@ -428,6 +1013,9 @@ const Store = (() => {
                 vendidos[it.id].total    += it.cantidad * it.precio;
             });
         });
+
+        // Lo que ya no se vende sale solo si se vendió: no se borra la historia
+        const platos = enLista(getMenuCompleto()).filter(p => !p.inactivo || vendidos[p.id]);
 
         const ranking = platos.map(p => {
             const v = vendidos[p.id] || { cantidad: 0, total: 0 };
@@ -513,18 +1101,21 @@ const Store = (() => {
            a tapar — y nadie lo notaría, porque nada se rompe. */
         if (typeof EQUIPO       !== 'undefined') partes.push(bloqueJs('EQUIPO', EQUIPO));
         if (typeof FIREBASE     !== 'undefined') partes.push(bloqueJs('FIREBASE', FIREBASE));
+        if (typeof PUSH         !== 'undefined') partes.push(bloqueJs('PUSH', PUSH));
         if (typeof GUARNICIONES !== 'undefined') partes.push(bloqueJs('GUARNICIONES', GUARNICIONES));
         if (typeof CAMBIOS      !== 'undefined')
             partes.push(`const CAMBIOS = ${JSON.stringify(CAMBIOS, null, 4)};\n`);
         if (typeof MENESTRAS    !== 'undefined') partes.push(bloqueJs('MENESTRAS', MENESTRAS));
+        if (typeof PRODUCTOS    !== 'undefined') partes.push(bloqueJs('PRODUCTOS', PRODUCTOS));
 
-        const cats = getMenu().map(cat => {
+        // Todos, también los que creó el gerente y los que desactivó
+        const cats = getMenuCompleto().map(cat => {
             const { platos, ...resto } = cat;
             return [
                 '    {',
                 paresJs(resto).map(l => '        ' + l).join(',\n') + ',',
                 '        platos: [',
-                platos.map(p => '            { ' + paresJs(p).join(', ') + ' }').join(',\n'),
+                platos.map(({ nuevo, ...p }) => '            { ' + paresJs(p).join(', ') + ' }').join(',\n'),
                 '        ]',
                 '    }'
             ].join('\n');
@@ -536,17 +1127,21 @@ const Store = (() => {
 
     return {
         getConfig, saveConfig,
-        getMenu, getPlatos, findPlato,
+        getMenu, getMenuCompleto, getPlatos, findPlato, findCategoria,
         getMenuPublico, getPlatosPublicos,
+        getMesas, rotuloMesa, nombreMesa, laMesa, siglaMesa, guardarMesa,
+        nuevoIdPlato, crearPlato, cambiarPlato,
         setOverride, resetOverrides, toggleAgotado, getOverrides,
         getStock, setStock, quitarStock, getEspejo, publicarEspejo,
+        comoVa, reintentarGuardar, retomarGuardado,
+        alGuardar: f => { avisarGuardado = f || (() => {}); },
         getCarrito, saveCarrito, limpiarCarrito,
         guardarPedido, getPedidos, getPedidoActivo, cerrarPedidoActivo,
         setEstadoPedido, borrarPedidos,
         registrarVista, enviarVistas, getVistas,
         getStats, exportarMenuData,
         // Puentes con la nube
-        aplicarOverridesRemotos, aplicarConfigRemota,
+        aplicarMenuRemoto, aplicarOverridesRemotos, aplicarConfigRemota,
         aplicarStockRemoto, aplicarEspejoRemoto,
         mezclarPedidosRemotos, mezclarVistasRemotas
     };

@@ -49,6 +49,20 @@ const Servicio = (() => {
         ramaViva: () => true, desdeUltimoContacto: () => 0, fallo: () => ''
     };
 
+    /* LA HORA QUE VALE ES LA DE LA NUBE (ver sync.js): el reloj de un
+       celular puede ir adelantado, y con cinco celulares hay cinco. */
+    const ahora = () => (Red.ahora ? Red.ahora() : Date.now());
+
+    /**
+     * Cuándo llegó esa tanda. La hora se la pone la nube al recibirla;
+     * mientras no ha salido de este celular, vale la de aquí. Las de antes
+     * de que se guardara tampoco la traen.
+     */
+    const llegada = c => (c && typeof c.enviado === 'number') ? c.enviado : ((c && c.creado) || 0);
+
+    /** El orden en que llegaron, igual en todos los celulares y en las reglas. */
+    const porLlegada = (a, b) => llegada(a) - llegada(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
     /* ============================================================
        QUIÉN PUEDE QUÉ
 
@@ -217,7 +231,8 @@ const Servicio = (() => {
            ninguna parte. */
         const enElAire = vaciando && cola.length === 1;
         const mismoSitio = ultima && !enElAire &&
-                           metodo === 'PATCH' && ultima.metodo === 'PATCH' && ultima.rama === rama;
+                           metodo === 'PATCH' && ultima.metodo === 'PATCH' && ultima.rama === rama &&
+                           !valor.edicion && !ultima.valor.edicion && !sePisan(ultima.valor, valor);
 
         if (mismoSitio) ultima.valor = Object.assign({}, ultima.valor, valor);
         else cola.push({ rama, valor, metodo: metodo || 'PUT', intentos: 0 });
@@ -225,6 +240,16 @@ const Servicio = (() => {
         write(K.cola, cola);
         vaciarCola();
     }
+
+    /* Un retoque puede nombrar una lista entera ("items") y otro, un
+       pedazo de ella ("items/0/menestra"). Juntos en un mismo envío la
+       nube rechaza los dos, porque no sabe cuál vale: van uno tras otro.
+
+       Y cada corrección de una tanda va sola, porque lleva su apunte y
+       los apuntes no se escriben dos veces: si la primera llegó y se
+       perdió la respuesta, pegarle otra encima haría rebotar las dos. */
+    const sePisan = (a, b) => Object.keys(a).some(x => Object.keys(b).some(y =>
+        x !== y && (x.indexOf(y + '/') === 0 || y.indexOf(x + '/') === 0)));
 
     let vaciando = false;
     let vaciandoDesde = 0;
@@ -328,6 +353,12 @@ const Servicio = (() => {
      */
     async function yaLlego(tarea) {
         const partes = String(tarea.rama || '').split('/');
+
+        // Una corrección se reconoce por su apunte, que solo se escribe una vez
+        if (tarea.metodo === 'PATCH' && tarea.valor && tarea.valor.edicion && Red.leer) {
+            return !!(await Red.leer(`${tarea.rama}/ediciones/${tarea.valor.edicion}/cuando`, true));
+        }
+
         const esComandaEntera = tarea.metodo !== 'PATCH' && partes.length === 3 &&
             partes[0] === 'servicio' && partes[1] === 'comandas' &&
             tarea.valor && tarea.valor.id;
@@ -460,9 +491,7 @@ const Servicio = (() => {
        ============================================================ */
 
     /** La categoría a la que pertenece un plato, con sus reglas. */
-    function categoriaDe(platoId) {
-        return Store.getMenu().find(c => c.platos.some(p => p.id === platoId)) || null;
-    }
+    const categoriaDe = platoId => Store.findCategoria(platoId);
 
     /**
      * Quién prepara el plato. El plato puede traer su propia estación
@@ -552,7 +581,7 @@ const Servicio = (() => {
     /** Cuánto se ha pedido de un producto desde que el gerente puso el número. */
     function gastadoDe(producto, desde) {
         return Object.values(getComandas())
-            .filter(c => c.estado !== 'anulado' && (c.creado || 0) >= desde)
+            .filter(c => c.estado !== 'anulado' && llegada(c) >= desde)
             .reduce((total, c) => total + (c.items || [])
                 .reduce((n, it) => n + (consumoDe(it)[producto] || 0), 0), 0);
     }
@@ -576,7 +605,7 @@ const Servicio = (() => {
     function quedanDe(producto) {
         const s = Store.getStock()[producto];
         if (!s || typeof s.hay !== 'number') return null;
-        if (!mismoDia(s.puesto, Date.now())) return null;
+        if (!mismoDia(s.puesto, ahora())) return null;
         return Math.max(0, s.hay - gastadoDe(producto, s.puesto));
     }
 
@@ -594,6 +623,9 @@ const Servicio = (() => {
      *   · el producto se acabó   -> caen todos los platos que lo usan
      *   · el plato está apagado  -> cae solo ese (se acabó la apanadura)
      *
+     * Y el que el gerente desactivó, que ya no se vende. Las tandas que lo
+     * llevan siguen como están: esto es para lo que se pide de nuevo.
+     *
      * Un mixto vive mientras le quede alguna carne que escoger.
      */
     function sePuedePedir(platoId) {
@@ -606,7 +638,7 @@ const Servicio = (() => {
            salón salía "Se acabó el xmsdwl45nppiz7", que además no le
            dice nada a nadie. Lo que no está en el menú no tiene nevera:
            se vende siempre. */
-        if (p && p.agotado) return false;
+        if (p && (p.agotado || p.inactivo)) return false;
         if (p && p.elegir)  return p.elegir.entre.some(id => sePuedePedir(id));
 
         const q = quedanDe(productoDe(platoId));
@@ -815,10 +847,18 @@ const Servicio = (() => {
             guarnicion: guarnicionDe(p.id),
             cambios: cambiosDe(p.id),
             terminos: p.termino ? TERMINOS.slice() : [],
-            elegir: p.elegir ? { cuantas: p.elegir.cuantas, entre: p.elegir.entre.slice() } : null,
-            menestras: clasesMenestra()
+            elegir: p.elegir ? { cuantas: p.elegir.cuantas, entre: carnesDelMixto(p) } : null,
+            menestras: menestrasDelPlato(p.id)
         };
     }
+
+    /**
+     * Las carnes de un mixto entre las que se escoge. La que se acabó sale
+     * apagada, para decirlo; la que el gerente desactivó no sale, salvo que
+     * ya estuviera escogida.
+     */
+    const carnesDelMixto = (plato, puestas) => plato.elegir.entre.filter(id =>
+        (puestas || []).includes(id) || !(Store.findPlato(id) || {}).inactivo);
 
     /** ¿Ese plato tiene algo que elegir? Sin esto, el botón "Cambiar" sobra. */
     function tieneOpciones(platoId) {
@@ -874,7 +914,8 @@ const Servicio = (() => {
         /* La menestra solo la dice el plato que sale con ella: si se pidió
            sin menestra, o con patacones, la clase que trajera ya no
            significa nada. */
-        if (it.menestra && pideMenestra(limpio) && claseValida(it.menestra)) limpio.menestra = it.menestra;
+        const clase = menestraFija(limpio) || it.menestra;
+        if (clase && pideMenestra(limpio) && menestrasDelPlato(p.id).includes(clase)) limpio.menestra = clase;
         if (faltaElegir) limpio.faltaElegir = true;
         return limpio;
     }
@@ -893,7 +934,8 @@ const Servicio = (() => {
         if (sin.length) partes.push(sin.map(g => 'sin ' + (((typeof GUARNICIONES !== 'undefined' && GUARNICIONES) || {})[g] || g)).join(' · '));
         if (it.termino) partes.push(it.termino);
         if (it.llevar) partes.push('para llevar');
-        if (it.menestra && claseValida(it.menestra)) partes.push('menestra de ' + nombreMenestra(it.menestra));
+        const clase = menestraFija(it) || it.menestra;
+        if (clase && claseValida(clase)) partes.push('menestra de ' + nombreMenestra(clase));
         return partes;
     }
 
@@ -943,8 +985,10 @@ const Servicio = (() => {
          para la mesa y otra para llevar, la lenteja tiene que ir en la
          que se llevan;
        - la porción suelta, que se pide como "una menestra" y además se
-         puede seguir cambiando pasado el minuto, cuando la cuenta de la
-         tanda ya está en la cocina.
+         puede seguir cambiando con la tanda en marcha, cuando su cuenta
+         ya está en la cocina;
+       - el plato que el gerente creó con una sola clase, que no hay ni
+         que preguntarlo: sale siempre con esa.
 
        Solo la lleva el plato que sale con menestra, con la misma regla
        que el arroz: por la guarnición con la que SALE. Un mixto es un
@@ -977,15 +1021,32 @@ const Servicio = (() => {
     /** ¿A este plato hay que decirle de qué es su menestra? */
     const pideMenestra = it => clasesMenestra().length > 0 && llevaMenestra(it);
 
+    /** De qué puede ser la de ESE plato: todas, o las que diga su ficha. */
+    function menestrasDelPlato(platoId) {
+        const suyas = (Store.findPlato(platoId) || {}).menestras;
+        return clasesMenestra().filter(k => !suyas || suyas.includes(k));
+    }
+
+    /** La que lleva sin preguntar, si ese plato sale con una sola. '' si no. */
+    function menestraFija(it) {
+        const hay = it && pideMenestra(it) ? menestrasDelPlato(it.platoId) : [];
+        return hay.length === 1 ? hay[0] : '';
+    }
+
     /**
      * ¿Su menestra va en la cuenta de la mesa, o dice la suya? Se cuenta
      * la del plato que se come ahí con su arroz: esos platos son todos
      * iguales y cualquiera le sirve a cualquiera. Van una por una la de
      * llevar, la del que se pidió sin arroz —su menestra sale sola, en un
-     * plato que ya no es como los otros— y la de la porción suelta, que
-     * además se sigue pudiendo tocar pasado el minuto.
+     * plato que ya no es como los otros—, la de la porción suelta, que
+     * además se sigue pudiendo tocar con la tanda en marcha, y la del
+     * plato que solo sale con una clase.
      */
-    const menestraContada = it => pideMenestra(it) && !it.llevar && !editableSiempre(it.platoId) && llevaArroz(it);
+    const menestraContada = it => pideMenestra(it) && !it.llevar && !editableSiempre(it.platoId) &&
+                                  llevaArroz(it) && !menestraFija(it);
+
+    /** ¿Hay que preguntársela a ESE plato? Ni va en la cuenta ni se sabe ya. */
+    const menestraPropia = it => pideMenestra(it) && !menestraContada(it) && !menestraFija(it);
 
     /** Cuántas porciones de menestra lleva esta lista de platos. */
     function menestrasDe(items) {
@@ -1162,8 +1223,10 @@ const Servicio = (() => {
     const LETRAS_TANDA = 'bcdefghijklmnopqrstuvwxyz';
 
     function prefijoMesa(mesa, tanda) {
-        const base = mesa ? 'M' + mesa : 'LL';
-        return base + (tanda > 0 ? LETRAS_TANDA[tanda - 1] || tanda : '');
+        const base  = mesa ? Store.siglaMesa(mesa) : 'LL';
+        const letra = tanda > 0 ? LETRAS_TANDA[tanda - 1] || tanda : '';
+        // "M3b" se lee de corrido; una mesa con nombre, no: "Terraza b"
+        return base + (letra && mesa && /\D$/.test(base) ? ' ' : '') + letra;
     }
 
     /** Junta los ítems repetidos: el código cuenta platos, no líneas. */
@@ -1189,9 +1252,17 @@ const Servicio = (() => {
         });
     }
 
+    /* EL CÓDIGO TIENE UN TOPE. La nube no acepta uno de 90 letras, y con él
+       se cae el pedido ENTERO: ocho platos distintos de nombre largo
+       bastaban para que esa mesa no saliera nunca de este celular. Se
+       corta: es para cantarlo en voz alta, y los platos van completos
+       debajo. */
+    const TOPE_CODIGO = 88;
+
     function codigoDe(comanda) {
-        const partes = resumirItems(comanda.items);
-        return prefijoMesa(comanda.mesa, comanda.tanda) + ' · ' + partes.join(' ');
+        const codigo = prefijoMesa(comanda.mesa, comanda.tanda) + ' · ' + resumirItems(comanda.items).join(' ');
+        return codigo.length <= TOPE_CODIGO ? codigo
+             : codigo.slice(0, TOPE_CODIGO - 1).replace(/\s+\S*$/, '') + '…';
     }
 
     /** Solo la parte corta, para cuando no cabe el detalle. */
@@ -1293,6 +1364,15 @@ const Servicio = (() => {
             .sort((a, b) => a.creado - b.creado || String(a.id).localeCompare(String(b.id)));
     }
 
+    /**
+     * Las mesas que se enseñan al tomar un pedido: las que están en uso, y
+     * las que el gerente desactivó con gente sentada, hasta que paguen.
+     */
+    const mesasALaVista = () => Store.getMesas().filter(m => m.activa || sesionesAbiertasDeMesa(m.n).length);
+
+    /** Donde se puede sentar a alguien ahora. */
+    const mesasLibres = () => Store.getMesas().filter(m => m.activa && !sesionesAbiertasDeMesa(m.n).length);
+
     /* ------------------------------------------------------------
        PEDIDOS PARA LLEVAR
 
@@ -1342,8 +1422,8 @@ const Servicio = (() => {
     /** Cómo se llama esta cuenta en pantalla: "Mesa 3" o "Carlos". */
     function nombreDeCuenta(ref) {
         const ses = sesionesDe(ref);
-        if (!ses.length) return ref && ref.mesa ? 'Mesa ' + ref.mesa : 'Para llevar';
-        return esLlevar(ses[0]) ? (ses[0].nombre || 'Para llevar') : 'Mesa ' + ses[0].mesa;
+        if (!ses.length) return ref && ref.mesa ? Store.nombreMesa(ref.mesa) : 'Para llevar';
+        return esLlevar(ses[0]) ? (ses[0].nombre || 'Para llevar') : Store.nombreMesa(ses[0].mesa);
     }
 
     /**
@@ -1542,9 +1622,82 @@ const Servicio = (() => {
      * comanda le borraba la estación a los platos y el pedido dejaba de
      * aparecer en la parrilla.
      */
-    const normalizarItems = items => (items || []).map(it => {
+    /* ------------------------------------------------------------
+       CADA PLATO, SU FILA
+
+       "3 chuletas" se guarda como tres filas de una, no como una fila de
+       tres. En la pantalla se siguen leyendo juntas (ver agrupar); lo que
+       cambia es que cada plato tiene su sitio propio en la base.
+
+       Hace falta para que la nube pueda proteger la proteína. Quitarle el
+       arroz a una de las tres obligaba a partir la fila —dos por un lado,
+       una por el otro—, y las reglas, que no saben contar, no podían
+       distinguir ese cambio de uno que borrara una chuleta. Con una fila
+       por plato, cambiar un acompañante es tocar SOLO ese campo de esa
+       fila, y todo lo demás de la fila se puede dejar cerrado.
+
+       Lo que no se cocina —una cola, un arroz suelto— sí lleva su
+       cantidad, y va siempre al final: esas filas son las únicas que se
+       agregan y se quitan con la tanda en marcha, y al final no le mueven
+       el sitio a ningún plato.
+       ------------------------------------------------------------ */
+
+    const esLibre = it => editableSiempre(it.platoId);
+
+    /**
+     * @param viejos  las filas que la tanda ya tiene, si se está
+     *        corrigiendo. Una de antes de este cambio, con varios platos
+     *        en la misma fila, se queda como está si nadie le cambió la
+     *        cantidad.
+     */
+    function normalizarItems(items, viejos) {
+        const juntaDeAntes = it => (viejos || []).some(v =>
+            v.uid === it.uid && v.cantidad === it.cantidad && v.cantidad > 1);
+
+        const filas = [];
+        (items || []).forEach(it => {
+            const limpio = limpiarFila(it, (viejos || []).find(v => v.uid === it.uid));
+            if (esLibre(it) || limpio.cantidad === 1 || juntaDeAntes(it)) { filas.push(limpio); return; }
+            const suyos = it.uids || [it.uid];
+            for (let i = 0; i < limpio.cantidad; i++) {
+                filas.push({ ...limpio, uid: suyos[i] || nuevoId(), cantidad: 1,
+                             sin: [...limpio.sin], elegidas: [...limpio.elegidas] });
+            }
+        });
+        return filas.filter(it => !esLibre(it)).concat(filas.filter(esLibre));
+    }
+
+    /**
+     * Para enseñarlos: los platos iguales, en una sola fila con su
+     * cantidad. `uids` recuerda cuáles son, para que al corregir la tanda
+     * cada uno vuelva a su sitio.
+     */
+    function agrupar(items) {
+        const filas = [];
+        const porClave = new Map();
+        (items || []).forEach(it => {
+            if (esLibre(it) || it.cantidad !== 1) { filas.push(it); return; }
+            const clave = JSON.stringify([it.platoId, it.precio, fijoDe(it), acompananteDe(it)]);
+            const ya = porClave.get(clave);
+            if (ya) { ya.cantidad += 1; ya.uids.push(it.uid); return; }
+            const fila = { ...it, uids: [it.uid] };
+            porClave.set(clave, fila);
+            filas.push(fila);
+        });
+        return filas;
+    }
+
+    /** Lo que no se le cambia a un plato que ya está en la parrilla. */
+    const fijoDe = it => [it.platoId, it.cantidad, it.termino || '', !!it.llevar, it.nota || '',
+                          comoArreglo(it.elegidas).slice().sort()].join('|');
+
+    /** Sus acompañantes, que se cambian mientras no haya salido. */
+    const acompananteDe = it => [comoArreglo(it.sin).slice().sort(), it.cambio || '', it.menestra || ''].join('|');
+
+    /** @param viejo  cómo estaba esa fila en la tanda, si se está corrigiendo */
+    function limpiarFila(it, viejo) {
         const limpio = {
-            uid: it.uid || nuevoId(),
+            uid: (it.uids && it.uids[0]) || it.uid || nuevoId(),
             platoId: it.platoId,
             nombre: it.nombre,
             precio: it.precio,
@@ -1562,12 +1715,20 @@ const Servicio = (() => {
         /* De qué es la menestra de ESTOS platos. Solo la lleva el que
            sale con menestra: si se le quitó o se sirve con patacones, se
            va con ella. Y el que no traía el campo es de antes de que se
-           preguntara: no se le pone, para no inventarle nada. */
-        if (it.menestra !== undefined && pideMenestra(limpio)) {
+           preguntara: no se le pone, para no inventarle nada.
+
+           Al que sale con una sola clase se le escribe esa. Menos al que
+           ya estaba en la tanda sin decirla: el gerente pudo cambiarle la
+           ficha después, y agregar una cola no puede corregir de paso un
+           plato que ya está en la cocina. */
+        const fija = menestraFija(limpio);
+        const deAntes = viejo && viejo.menestra === undefined && pideMenestra(viejo);
+        if (fija && !deAntes) limpio.menestra = fija;
+        else if (it.menestra !== undefined && pideMenestra(limpio)) {
             limpio.menestra = claseValida(it.menestra) ? it.menestra : '';
         }
         return limpio;
-    });
+    }
 
     function enviarComanda({ mesa, nombre, items, nota, origen, sesion: sesionId, menestra, sesionNueva }) {
         if (!items || !items.length) return null;
@@ -1606,9 +1767,12 @@ const Servicio = (() => {
             items: copia,
             nota: nota || '',
             origen: origen || 'mesero',
-            creado: Date.now(),
+            creado: ahora(),
             estado: 'nuevo',
-            sacado: false                    // el asador ya la sacó de la parrilla
+            sacado: false,                   // el asador ya la sacó de la parrilla
+            // Si ocupa un puesto en la cola del asador. La nube no puede
+            // buscarlo plato por plato: hay que decírselo.
+            parrilla: copia.some(it => it.estacion === 'asador')
         };
 
         /* La cuenta de la menestra de la mesa, si se preguntó: "1 de
@@ -1621,7 +1785,10 @@ const Servicio = (() => {
         const todas = getComandas();
         todas[comanda.id] = comanda;
         write(K.comandas, todas);
-        encolar(`servicio/comandas/${comanda.id}`, comanda);
+        /* La hora de llegada la pone la nube al recibirla. De esa hora
+           salen los minutos de cambio total y el puesto en la cola, así
+           que no puede ser la de este celular. */
+        encolar(`servicio/comandas/${comanda.id}`, { ...comanda, enviado: { '.sv': 'timestamp' } });
         alCambiar();
         publicarStock();
 
@@ -1644,8 +1811,11 @@ const Servicio = (() => {
      * ENTERO —es todo o nada— y la corrección se quedaba apartada
      * diciendo "con esa cuenta no va a salir". Lo que no cambió no se
      * manda, así que tampoco hace falta poder tocarlo.
+     *
+     * @param envio  cómo decírselo a la nube, si no es tal cual: recibe
+     *        lo que cambió y devuelve el retoque.
      */
-    function parchearComanda(id, patch) {
+    function parchearComanda(id, patch, envio) {
         const todas = getComandas();
         const c = todas[id];
         if (!c) return null;
@@ -1661,9 +1831,20 @@ const Servicio = (() => {
 
         if (!Object.keys(cambios).length) return c;   // nada que contar
 
-        Object.assign(c, cambios);
+        return anotarYMandar(id, cambios, envio ? envio(cambios) : cambios);
+    }
+
+    /** Los campos nuevos en este celular, y su retoque a la cola. */
+    const anotarYMandar = (id, campos, envio) =>
+        anotarAqui(id, campos, () => encolar(`servicio/comandas/${id}`, envio, 'PATCH'));
+
+    function anotarAqui(id, campos, antesDeAvisar) {
+        const todas = getComandas();
+        const c = todas[id];
+        if (!c) return null;
+        Object.assign(c, campos);
         write(K.comandas, todas);
-        encolar(`servicio/comandas/${id}`, cambios, 'PATCH');
+        if (antesDeAvisar) antesDeAvisar();
         alCambiar();
         /* Anular o corregir una tanda devuelve lo que llevaba: como los
            que quedan se restan y no se descuentan, no hay que sumar
@@ -1858,27 +2039,36 @@ const Servicio = (() => {
        más de la comanda.
        ============================================================ */
 
+    /**
+     * @param uid  el plato, o la lista de los platos iguales que en la
+     *        pantalla van juntos: "3 de 4" son los tres primeros.
+     */
     function marcarListo(comandaId, uid, cuantos) {
         const todas = getComandas();
         const c = todas[comandaId];
         if (!c) return null;
 
-        const it = (c.items || []).find(x => x.uid === uid);
-        const tope = it ? it.cantidad : 0;
-        const n = Math.max(0, Math.min(tope, cuantos));
-
+        let quedan = Math.max(0, cuantos);
+        const envio = {};
         c.listos = Object.assign({}, c.listos);
-        if (n > 0) c.listos[uid] = n;
-        else delete c.listos[uid];
+        [].concat(uid).forEach(u => {
+            const it = (c.items || []).find(x => x.uid === u);
+            const n = Math.min(it ? it.cantidad : 0, quedan);
+            quedan -= n;
+            if (n > 0) c.listos[u] = n;
+            else delete c.listos[u];
+            envio[u] = n > 0 ? n : null;
+        });
 
         write(K.comandas, todas);
-        encolar(`servicio/comandas/${comandaId}/listos`, { [uid]: n > 0 ? n : null }, 'PATCH');
+        encolar(`servicio/comandas/${comandaId}/listos`, envio, 'PATCH');
         alCambiar();
         return c;
     }
 
-    /** Cuántas unidades de ese ítem están marcadas. */
-    const listasDe = (c, uid) => ((c && c.listos) || {})[uid] || 0;
+    /** Cuántas unidades de ese ítem —o de esos, si es una lista— están marcadas. */
+    const listasDe = (c, uid) => [].concat(uid)
+        .reduce((n, u) => n + (((c && c.listos) || {})[u] || 0), 0);
 
     /**
      * ¿Está todo marcado? Se le pasan los ítems que esa pantalla ve, no
@@ -1968,7 +2158,7 @@ const Servicio = (() => {
         const mias = new Set(ses.map(s => s.id));
 
         if (!aLlevar && sesionesAbiertasDeMesa(mesaNueva).some(s => !mias.has(s.id))) {
-            return { ok: false, motivo: `La mesa ${mesaNueva} está ocupada. Cóbrala primero o escoge otra.` };
+            return { ok: false, motivo: `${Store.laMesa(mesaNueva).replace(/^la mesa/, 'La mesa')} está ocupada. Cóbrala primero o escoge otra.` };
         }
 
         const otro = aLlevar ? llevarPorNombre(nombreNuevo) : null;
@@ -2013,7 +2203,13 @@ const Servicio = (() => {
                 }
 
                 patch.codigo = codigoDe({ ...c, mesa: mesaNueva, items: patch.items || c.items });
-                parchearComanda(c.id, patch);
+
+                /* A la nube no va la lista de platos entera, que con la
+                   tanda en marcha está cerrada: va el "para llevar" de cada
+                   fila, y la tarrina, que son lo único que cambia. */
+                const filas = c.items;
+                parchearComanda(c.id, patch, ({ items, ...lo }) =>
+                    (items ? { ...lo, ...retoqueDeFilas(filas, items, ['llevar']) } : lo));
             }));
 
         alCambiar();
@@ -2128,31 +2324,97 @@ const Servicio = (() => {
        HASTA CUÁNDO SE PUEDE TOCAR UNA TANDA
 
        El error de tomar el pedido se descubre enseguida: "era chuleta,
-       no pollo". Para eso hay un minuto de gracia en el que se puede
-       cambiar todo. Pasado ese minuto la carne ya está en la parrilla y
-       cambiarla es como no haberla pedido nunca — pero la gente sigue
-       pidiendo colas y porciones a mitad de la comida, y eso no le
-       cuesta nada a nadie.
+       no pollo". Y cambiar un acompañante no le cuesta nada a nadie
+       mientras el plato siga en la parrilla. Cambiar la proteína sí: el
+       asador ya la puede tener en el fuego, y cambiarla es como no
+       haberla pedido nunca.
 
-       Por eso son dos permisos distintos, no uno:
+       Por eso son permisos distintos, y se miran en este orden:
 
-         todo       el minuto de gracia: se cambia lo que sea
-         agregados  después: solo lo que no se cocina (ver menu-data.js,
-                    campo editableSiempre)
-         no         ya se pagó, ya se entregó, o está anulada
+         todo          a) dentro de los minutos de cambio total, contados
+                          desde que la tanda llegó a la nube; o
+                       b) va del quinto puesto en adelante en la cola del
+                          asador: todavía no la empieza
+         acompanantes  c) sigue en la parrilla: la menestra, "sin arroz",
+                          "solo patacones y ensalada"; y las bebidas
+         agregados     d) ya salió, o ya se entregó: de los platos, nada.
+                          Solo lo que no se cocina (ver menu-data.js,
+                          campo editableSiempre), hasta que se paga
+         no            está pagada o anulada
+
+       Los dos números —cuántos minutos y cuántas tandas protegidas—
+       están en menu-data.js. Esto es lo que enseña la pantalla. Quien de
+       verdad manda son las reglas de Firebase, que hacen la misma cuenta
+       con su reloj y con la cola que hay en el instante de guardar.
        ============================================================ */
 
-    const MINUTO_DE_GRACIA = 60000;
+    const LIMITES    = (typeof RESTAURANTE !== 'undefined' && RESTAURANTE) || {};
+    const VENTANA    = (Number(LIMITES.minutosCambioTotal) || 3) * 60000;
+    const PROTEGIDAS = Number(LIMITES.colaProtegida) || 4;
 
-    /** Lo que queda del minuto de gracia, en segundos. 0 si ya pasó. */
+    /** Lo que queda del rato de cambio total, en segundos. 0 si ya pasó. */
     const graciaRestante = c =>
-        Math.max(0, Math.ceil((MINUTO_DE_GRACIA - (Date.now() - c.creado)) / 1000));
+        Math.max(0, Math.ceil((VENTANA - (ahora() - llegada(c))) / 1000));
 
-    function edicionDe(c) {
-        if (!c || c.estado === 'anulado') return 'no';
+    /** 161 segundos → "2:41". */
+    const enReloj = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+
+    /**
+     * LA COLA DEL ASADOR. Una sola para todo el local, no una por mesa:
+     * las tandas que tiene por sacar, en el orden en que llegaron. Es la
+     * misma lista que él ve en su pantalla, con los mismos números.
+     *
+     * Una tanda sale de la cola cuando él toca "Ya lo saqué", cuando la
+     * cocina la entrega o cuando se anula, y las de atrás suben un puesto.
+     */
+    const colaDeParrilla = () => comandasDe('asador').filter(c => !c.sacado);
+
+    /** Qué puesto ocupa (1 es la primera), o 0 si no está en la cola. */
+    const posicionDe = (c, cola) => (cola || colaDeParrilla()).findIndex(x => x.id === c.id) + 1;
+
+    /**
+     * Las tandas que esta tiene por delante, para probárselo a la nube (ver
+     * scripts/poner-limites.js). null si no le alcanzan, y entonces está
+     * entre las protegidas.
+     *
+     * Se mandan las que van justo delante y no las primeras: si mientras
+     * se guarda sale la número 1, a una que iba de séptima no le cambia
+     * nada, y la prueba no se le tiene que caer.
+     */
+    function delanteDe(c, laCola) {
+        const cola = laCola || colaDeParrilla();
+        const yo = cola.findIndex(x => x.id === c.id);
+        if (yo < PROTEGIDAS) return null;
+
+        // Con nube, solo valen las que la nube puede comprobar
+        const sirve = x => !Red.activo || (typeof x.enviado === 'number' && x.parrilla === true);
+        const antes = cola.slice(0, yo).filter(sirve).slice(-PROTEGIDAS);
+        return sirve(cola[yo]) && antes.length === PROTEGIDAS ? antes.map(x => x.id) : null;
+    }
+
+    /** ¿Todavía no ha salido de este celular? Entonces nadie más la ha visto. */
+    const sinEstrenar = id => read(K.cola, []).some(t =>
+        t.metodo !== 'PATCH' && t.rama === `servicio/comandas/${id}`);
+
+    /** De una tanda recién anotada: 'en-camino', 'salio' o 'rechazada' por la nube. */
+    const comoSalio = id => sinEstrenar(id) ? 'en-camino'
+        : read(K.apartado, []).some(t => t.rama === `servicio/comandas/${id}`) ? 'rechazada' : 'salio';
+
+    /**
+     * Qué se le puede cambiar a esta tanda, y POR QUÉ. El motivo va a la
+     * pantalla: un "no se puede" a secas hace que el mesero lo intente
+     * tres veces y termine yendo a la parrilla a preguntar.
+     */
+    function permisoDeEdicion(c) {
+        const es = (modo, porque, mas) => Object.assign({
+            modo, porque, posicion: 0, restan: 0,
+            motivo: (QUE_DEJA[modo] ? QUE_DEJA[modo] + ' – ' : '') + porque
+        }, mas);
+
+        if (!c || c.estado === 'anulado') return es('no', 'está anulada');
 
         const s = getSesiones()[c.sesion];
-        if (!s || !s.abierta) return 'no';          // ya se cobró y se cerró
+        if (!s || !s.abierta) return es('no', 'ya se cobró');
 
         /* SERVIDA NO ES CERRADA.
 
@@ -2169,27 +2431,62 @@ const Servicio = (() => {
            tocar solo lo marcado 'editableSiempre' en menu-data.js —
            bebidas, porciones y extras. Las porciones de proteína no lo
            están, así que siguen sin poder tocarse. */
-        if (c.estado === 'entregado') return 'agregados';
+        if (c.estado === 'entregado') return es('agregados', 'ya se entregó');
 
         // Si el asador ya la sacó, la proteína existe: no hay nada que cambiar
-        if (c.sacado) return 'agregados';
+        if (c.sacado) return es('agregados', 'ya salió de la parrilla');
 
-        return graciaRestante(c) > 0 ? 'todo' : 'agregados';
+        const cola     = colaDeParrilla();
+        const posicion = posicionDe(c, cola);
+        const restan   = graciaRestante(c);
+
+        if (restan > 0) return es('todo', `quedan ${enReloj(restan)}`, { posicion, restan });
+        if (sinEstrenar(c.id)) return es('todo', 'todavía no sale de este celular', { posicion });
+        if (delanteDe(c, cola)) return es('todo', `posición ${posicion} en cola`, { posicion });
+        return es('acompanantes', 'en preparación', { posicion });
+    }
+
+    const QUE_DEJA = {
+        todo: 'Editable completo',
+        acompanantes: 'Solo acompañantes',
+        agregados: 'Solo bebidas y porciones'
+    };
+
+    const edicionDe = c => permisoDeEdicion(c).modo;
+
+    /** De menos a más. Un cambio pide un nivel; la tanda da uno. */
+    const NIVELES = ['no', 'agregados', 'acompanantes', 'todo'];
+    const alcanza = (modo, nivel) => NIVELES.indexOf(modo) >= NIVELES.indexOf(nivel);
+
+    /** Por qué lo que se quiso guardar ya no se puede, dicho entero. */
+    function porQueYaNo(permiso) {
+        if (permiso.modo !== 'acompanantes') {
+            return `Esa tanda ${permiso.porque}: ${permiso.modo === 'no' ? 'no se puede tocar' : 'los platos no se cambian'}.`;
+        }
+        return permiso.posicion
+            ? `Ya va en la posición ${permiso.posicion} de la cola y el parrillero la está preparando: ` +
+              'la proteína no se cambia, solo los acompañantes.'
+            : 'Ya se está preparando: el plato no se cambia, solo los acompañantes.';
     }
 
     /**
-     * ¿Este plato se puede seguir tocando pasado el minuto?
+     * ¿Este plato se puede tocar hasta que se paga, por marchada que esté
+     * la tanda?
      *
      * Lo decide menu-data.js y por omisión es NO, que es lo seguro: un
      * plato nuevo que alguien agregue mañana queda bloqueado hasta que
      * se diga lo contrario, en vez de quedar abierto sin que nadie lo note.
+     *
+     * La nube no lee menu-data.js: lo reconoce por la primera letra de su
+     * identificador (b, r, t y x). Es la misma respuesta con la que se
+     * contesta aquí por un plato que este celular todavía no conoce, y hay
+     * una comprobación que falla si las dos se separan.
      */
     function editableSiempre(platoId) {
-        if (String(platoId).startsWith('x')) return true;   // bebidas de la tienda
         const p = Store.findPlato(platoId);
         if (p && p.editableSiempre !== undefined) return !!p.editableSiempre;
         const cat = categoriaDe(platoId);
-        return !!(cat && cat.editableSiempre);
+        return cat ? !!cat.editableSiempre : /^[brtx]/.test(String(platoId));
     }
 
     /**
@@ -2208,30 +2505,156 @@ const Servicio = (() => {
         return { ok: true, motivo: '' };
     }
 
-    /**
-     * Guarda una tanda editada. Conserva el identificador y el número de
-     * tanda: para la cocina sigue siendo el mismo pedido, corregido, no
-     * uno nuevo que aparece de la nada mientras el otro desaparece.
-     */
-    function editarComanda(id, items, nota, menestra) {
-        const c = getComandas()[id];
-        if (!c || !items || !items.length) return null;
+    /* ============================================================
+       CORREGIR UNA TANDA
 
-        const copia = normalizarItems(items);
-        ajustarTarrinas(copia);
+       Conserva el identificador y el número de tanda: para la cocina
+       sigue siendo el mismo pedido, corregido, no uno nuevo que aparece
+       de la nada mientras el otro desaparece.
 
-        const patch = {
-            items: copia,
-            cubiertos: cubiertosDe(copia),
-            codigo: codigoDe({ ...c, items: copia })
+       Y DEJA CONSTANCIA. Cada corrección se apunta en la propia tanda
+       —cuándo, quién y qué cambió, antes y ahora— en el mismo envío que
+       la cambia. De ahí sale la etiqueta "Editado" del parrillero, que
+       por eso sobrevive a recargar la página, y la nube no acepta un
+       cambio de platos que venga sin su apunte.
+       ============================================================ */
+
+    const nombreGuarnicion = g => ((typeof GUARNICIONES !== 'undefined' && GUARNICIONES) || {})[g] || g;
+
+    /** Con qué viene ese plato, en palabras: ["arroz", "menestra de lenteja"]. */
+    function acompanantesDe(platoId) {
+        const clases = menestrasDelPlato(platoId);
+        return guarnicionDe(platoId).map(g => g === 'menestra' && clases.length === 1
+            ? 'menestra de ' + nombreMenestra(clases[0]) : nombreGuarnicion(g));
+    }
+
+    /** Con qué va el plato: "completo", "sin arroz", "solo patacones y ensalada". */
+    function conQueVa(it) {
+        if (it.cambio) return (comoSeSirve(it) || it.cambio).toLowerCase();
+        const sin = comoArreglo(it.sin);
+        return sin.length ? sin.map(g => 'sin ' + nombreGuarnicion(g)).join(' · ') : 'completo';
+    }
+
+    const carnesDe = it => comoArreglo(it.elegidas).map(id => (Store.findPlato(id) || {}).nombre || id).join(' + ');
+
+    /* Todo lo que se le puede cambiar a un plato sin que deje de ser ese
+       plato. Lo que no dice nada ("") no se escribe. */
+    const PARTES_DE_UN_PLATO = [
+        carnesDe,
+        it => it.termino || '',
+        it => (it.llevar ? 'para llevar' : 'para la mesa'),
+        conQueVa,
+        it => (claseValida(it.menestra) ? 'menestra de ' + nombreMenestra(it.menestra) : ''),
+        it => it.nota || ''
+    ];
+
+    const estacionQueLoVe = (...filas) => {
+        const suyas = filas.filter(Boolean).map(it => it.estacion);
+        return suyas.includes('asador') ? 'asador' : suyas.includes('cocina') ? 'cocina' : 'barra';
+    };
+
+    /** Qué cambió entre lo que era y lo que es. `v` o `n` pueden faltar: se quitó, o es nuevo. */
+    function apunteDe(v, n) {
+        const nombre = it => {
+            const cuantos = esLibre(it) && it.cantidad > 1 ? it.cantidad + ' ' : '';
+            return cuantos + nombreDeItem(it) + (carnesDe(it) ? ` (${carnesDe(it)})` : '');
         };
+        const apunte = { antes: '', ahora: '', donde: estacionQueLoVe(v, n) };
+        if (n && n.uid) apunte.uid = n.uid;
+
+        if (v && n && v.platoId === n.platoId) {
+            apunte.plato = nombreDeItem(n);
+            const antes = [], despues = [];
+            if (v.cantidad !== n.cantidad) { antes.push(String(v.cantidad)); despues.push(String(n.cantidad)); }
+            PARTES_DE_UN_PLATO.forEach(parte => {
+                const a = parte(v), b = parte(n);
+                if (a === b) return;
+                if (a) antes.push(a);
+                if (b) despues.push(b);
+            });
+            apunte.antes = antes.join(' · ');
+            apunte.ahora = despues.join(' · ');
+        } else {
+            apunte.antes = v ? nombre(v) : '';
+            apunte.ahora = n ? nombre(n) : '';
+        }
+        ['antes', 'ahora', 'plato'].forEach(k => { if (apunte[k]) apunte[k] = apunte[k].slice(0, k === 'plato' ? 70 : 190); });
+        return apunte;
+    }
+
+    /** "2 de lenteja · 1 de frejol", o "" si no hay cuenta. */
+    const cuentaEnPalabras = m => (m ? clasesMenestra().filter(k => m[k] > 0)
+        .map(k => `${m[k]} de ${nombreMenestra(k)}`).join(' · ') : '');
+
+    /**
+     * De la tanda como está a la tanda como tiene que quedar.
+     *
+     * Devuelve null si no cambia nada: abrir una tanda, mirarla y
+     * cerrarla no es corregirla. Si cambia:
+     *
+     *   nivel   lo que hace falta poder: 'todo', 'acompanantes' o 'agregados'
+     *   queda   los campos como quedan en este celular
+     *   envio   el retoque para la nube
+     *
+     * Con la tanda en marcha se manda SOLO el campo del acompañante que
+     * cambió, nunca la lista de platos: es lo único que la nube acepta ya,
+     * y así tampoco se pisa lo que otro celular esté cambiando a la vez.
+     *
+     * @param filas  las filas tal como están en la nube, con sus huecos,
+     *        si se acaban de leer. Si no, las de este celular.
+     */
+    function prepararCorreccion(c, items, nota, menestra, filas) {
+        const viejos = c.items || [];
+        const nuevos = normalizarItems(items, viejos);
+        ajustarTarrinas(nuevos);
+
+        // Quitar un plato y volver a ponerlo igual es no haberlo tocado
+        const suelto = (lista, it) => !lista.some(x => x.uid === it.uid);
+        nuevos.filter(n => suelto(viejos, n)).forEach(n => {
+            const mismo = viejos.find(v => suelto(nuevos, v) && v.cantidad === n.cantidad &&
+                fijoDe(v) === fijoDe(n) && acompananteDe(v) === acompananteDe(n));
+            if (mismo) n.uid = mismo.uid;
+        });
+
+        let nivel = 'no';
+        const pide = n => { if (!alcanza(nivel, n)) nivel = n; };
+        const apuntes = [];
+
+        // Lo que está en las dos: qué se le cambió
+        nuevos.forEach(n => {
+            const v = viejos.find(x => x.uid === n.uid);
+            if (!v || (fijoDe(v) === fijoDe(n) && acompananteDe(v) === acompananteDe(n))) return;
+            pide(esLibre(n) ? 'agregados' : fijoDe(v) !== fijoDe(n) ? 'todo' : 'acompanantes');
+            if (!n.automatico) apuntes.push(apunteDe(v, n));
+        });
+
+        // Lo que se fue y lo que entró, de dos en dos: "Chuleta → Pollo Asado"
+        [it => !esLibre(it), esLibre].forEach((deEstos, i) => {
+            const salen  = viejos.filter(v => deEstos(v) && suelto(nuevos, v));
+            const entran = nuevos.filter(n => deEstos(n) && suelto(viejos, n));
+            if (salen.length || entran.length) pide(i ? 'agregados' : 'todo');
+            const contar = lista => lista.filter(it => !it.automatico);
+            const a = contar(salen), b = contar(entran);
+            for (let k = 0; k < Math.max(a.length, b.length); k++) apuntes.push(apunteDe(a[k], b[k]));
+        });
+
+        const queda = {};
+        const poner = (campo, valor) => {
+            if (JSON.stringify(valor) !== JSON.stringify(c[campo])) queda[campo] = valor;
+        };
+        poner('cubiertos', cubiertosDe(nuevos));
+        poner('codigo', codigoDe({ ...c, items: nuevos }));
 
         /* La nota solo va si de verdad se escribió algo distinto. La
            pantalla llama sin nota cuando solo se corrigen platos, y
            rellenarla con la de antes obligaba a pedir un permiso que esa
            corrección no necesitaba. */
-        const notaNueva = nota != null ? nota : (c.nota || '');
-        if (notaNueva !== (c.nota || '')) patch.nota = notaNueva;
+        if (nota != null && nota !== (c.nota || '')) {
+            queda.nota = nota;
+            pide('agregados');
+            apuntes.push({ plato: 'Nota', antes: (c.nota || '').slice(0, 190), ahora: nota.slice(0, 190),
+                           donde: estacionQueLoVe(...nuevos) });
+        }
 
         /* La cuenta de la menestra de la mesa. Sin pasar se queda la que
            tenía: es lo que hace la pantalla cuando no se volvió a
@@ -2239,24 +2662,238 @@ const Servicio = (() => {
            borra (null), pero solo si tenía: mandar un null porque sí
            cuenta como cambio y volvería a sonar en la cocina. */
         if (menestra !== undefined) {
-            const nueva = menestra && copia.some(menestraContada) ? limpiarMenestra(menestra) : null;
-            if (nueva || c.menestra != null) patch.menestra = nueva;
+            const contados = nuevos.filter(menestraContada);
+            const vieja = c.menestra ? limpiarMenestra(c.menestra) : null;
+            const nueva = menestra && contados.length ? limpiarMenestra(menestra) : null;
+            if (JSON.stringify(vieja) !== JSON.stringify(nueva)) {
+                queda.menestra = nueva;
+                pide('acompanantes');
+                apuntes.push({ plato: 'Menestra de la mesa', antes: cuentaEnPalabras(vieja), ahora: cuentaEnPalabras(nueva),
+                               donde: estacionQueLoVe(...(contados.length ? contados : viejos)) });
+            }
         }
 
-        /* Abrir una tanda, mirarla y cerrarla no es corregirla. Sin esto
-           la hora de "editado" cambiaba sola y se mandaba un aviso a
-           todos los celulares por no haber hecho nada. */
-        const hayCambio = Object.keys(patch)
-            .some(k => JSON.stringify(patch[k]) !== JSON.stringify(c[k]));
-        if (!hayCambio) return c;
+        if (nivel === 'no') return null;
 
-        patch.editado = Date.now();
-        const guardada = parchearComanda(id, patch);
+        queda.items = nuevos;
+        if (nivel === 'todo') poner('parrilla', nuevos.some(it => it.estacion === 'asador'));
+        queda.editado = ahora();
 
+        const { items: lista, ...campos } = queda;
+        const envio = { ...campos, ...(nivel === 'todo' ? { items: lista } : retoqueDeFilas(filas || viejos, lista, DE_ACOMPANAR)) };
+
+        const eid = nuevoId();
+        const quien = (Red.uidSesion && Red.uidSesion()) || rol() || '';
+        // Las reglas aceptan hasta 80 renglones: nadie corrige 80 platos de golpe
+        const cambios = (apuntes.length ? apuntes : [{ antes: '', ahora: 'corregida', donde: 'barra' }]).slice(0, 80);
+        queda.edicion   = eid;
+        queda.ediciones = { ...c.ediciones, [eid]: { cuando: ahora(), quien, cambios } };
+
+        /* La prueba de la cola va cuando hace falta: pasados los minutos, o
+           a punto de pasar, que el envío también tarda. */
+        const delante = nivel === 'todo' && graciaRestante(c) < 5 ? delanteDe(c) : null;
+        envio.edicion = eid;
+        envio['ediciones/' + eid] = {
+            cuando: { '.sv': 'timestamp' }, quien, cambios,
+            ...(delante ? { delante: Object.fromEntries(delante.map((id, i) => ['abcdefghi'[i], id])) } : {})
+        };
+        return { nivel, queda, envio };
+    }
+
+    const DE_ACOMPANAR = ['sin', 'cambio', 'menestra'];
+
+    /** La nube no guarda lo vacío: una fila vuelve sin su `sin: []`. */
+    const igualFila = (a, b) => JSON.stringify(limpiarFila(a)) === JSON.stringify(limpiarFila(b));
+
+    /**
+     * El retoque de una tanda en marcha, fila por fila.
+     *
+     * De los platos, solo los campos que se pueden cambiar. Lo que no se
+     * cocina se vuelve a escribir en los sitios que deja libres: van al
+     * final, así que ningún plato se mueve.
+     *
+     * Con cada plato tocado —y con el último, si se tocan las bebidas— va
+     * también su identificador, tal cual. No cambia nada: es la forma de
+     * decirle a la nube "esto es para la fila de ESTE plato". Si otro
+     * celular movió las filas mientras tanto, no coincide y el envío entero
+     * se cae, en vez de quitarle el arroz al plato de al lado.
+     */
+    function retoqueDeFilas(filas, nuevos, campos) {
+        const envio = {};
+        const vacio = v => v === undefined || v === '' || (Array.isArray(v) && !v.length);
+        const libres = nuevos.filter(esLibre);
+        const sitios = [];
+        let ultimo = -1;
+
+        filas.forEach((v, i) => {
+            if (!v || esLibre(v)) { sitios.push(i); return; }
+            ultimo = i;
+            const n = nuevos.find(x => x.uid === v.uid);
+            if (!n) return;
+            campos.forEach(campo => {
+                if (vacio(v[campo]) && vacio(n[campo])) return;
+                if (JSON.stringify(v[campo]) === JSON.stringify(n[campo])) return;
+                envio[`items/${i}/${campo}`] = vacio(n[campo]) ? null : n[campo];
+                if (v.uid) envio[`items/${i}/uid`] = v.uid;
+            });
+        });
+
+        let tocadas = false;
+        for (let k = 0; k < Math.max(sitios.length, libres.length); k++) {
+            const i = k < sitios.length ? sitios[k] : filas.length + (k - sitios.length);
+            const v = filas[i], n = libres[k];
+            if (n && v && igualFila(n, v)) continue;   // ya está así
+            envio[`items/${i}`] = n || null;
+            tocadas = true;
+        }
+        if (tocadas && ultimo >= 0 && filas[ultimo].uid) envio[`items/${ultimo}/uid`] = filas[ultimo].uid;
+        return envio;
+    }
+
+    /**
+     * Guarda la corrección en este celular y la deja en la cola. Es el
+     * camino de lo que no tiene que esperar a nadie: una bebida, o una
+     * tanda que todavía no ha salido de aquí.
+     *
+     * Devuelve la tanda, o null si no hay nada que guardar.
+     */
+    function editarComanda(id, items, nota, menestra) {
+        const c = getComandas()[id];
+        if (!c || !items || !items.length) return null;
+
+        const p = prepararCorreccion(c, items, nota, menestra);
+        if (!p) return c;
+
+        const guardada = anotarYMandar(id, p.queda, p.envio);
         /* Quitar de la tanda justo lo que faltaba por pagar deja la
            cuenta en cero igual que cobrarlo (ver cerrarSiNoDebeNada). */
         if (guardada) cerrarSiNoDebeNada(guardada.sesion);
         return guardada;
+    }
+
+    /**
+     * Corrige una tanda y ESPERA A QUE LA NUBE DIGA QUE SÍ.
+     *
+     * Todo lo demás se guarda aquí y se manda cuando se pueda. Un cambio
+     * de platos no: si se diera por hecho en esta pantalla y la nube lo
+     * rechazara —porque justo salió una tanda y esta pasó al cuarto
+     * puesto— el mesero le diría a la mesa que ya está, y el asador
+     * seguiría con la chuleta. Sin conexión tampoco se guarda para luego:
+     * cuando volviera, la carne ya estaría asada.
+     *
+     * Si la nube dice que no, se le pregunta cómo está todo AHORA y se
+     * vuelve a mirar. Si todavía se puede —salió la primera, y esta sigue
+     * de quinta para atrás— se reintenta una vez con la cola nueva. Si ya
+     * no, se devuelve por qué.
+     *
+     * Contesta { ok, cambio, comanda } o { ok: false, motivo }. Con ok en
+     * false NO se ha tocado nada.
+     *
+     * @param faltaMandar  después de esto viene una tanda más de la misma
+     *        cuenta, así que no se cierra aunque quede en cero.
+     */
+    async function corregirComanda(id, items, nota, menestra, faltaMandar) {
+        const no = motivo => ({ ok: false, cambio: false, motivo });
+        const sinLinea = () => no(/sesión/.test(porQueNoSale())
+            ? 'El cambio NO se guardó. ' + porQueNoSale()
+            : 'Sin conexión: el cambio NO se guardó. Sigue aquí para volver a intentarlo.');
+        const ruta = `servicio/comandas/${id}`;
+        let filas;
+
+        for (let intento = 0; ; intento++) {
+            const c = getComandas()[id];
+            if (!c) return no('Esa tanda ya no existe.');
+
+            const p = items && items.length ? prepararCorreccion(c, items, nota, menestra, filas) : null;
+            if (!p) return { ok: true, cambio: false, comanda: c };
+
+            const permiso = permisoDeEdicion(c);
+            if (!alcanza(permiso.modo, p.nivel)) return no(porQueYaNo(permiso));
+
+            const listo = comanda => {
+                if (comanda && !faltaMandar) cerrarSiNoDebeNada(comanda.sesion);
+                return { ok: true, cambio: true, comanda };
+            };
+            if (!Red.activo || p.nivel === 'agregados' || sinEstrenar(id)) {
+                return listo(anotarYMandar(id, p.queda, p.envio));
+            }
+
+            // Lo que este celular tenga pendiente de esa tanda entra primero
+            if (!(await sacarLoPendiente(id))) return sinLinea();
+
+            const r = await Red.enviar(ruta, p.envio, 'PATCH');
+            const rechazada = r.status === 401 || r.status === 403;
+            // Sin respuesta no es lo mismo que sin llegar: se pregunta
+            if (r.ok || (!rechazada && await yaLlego({ rama: ruta, valor: p.envio, metodo: 'PATCH' }))) {
+                // Si la nube ya la trajo de vuelta, lo que hay aquí es lo último
+                const ya = getComandas()[id];
+                return listo(anotarAqui(id, ya && ya.edicion === p.queda.edicion ? {} : p.queda));
+            }
+            if (!rechazada) return sinLinea();
+            if (intento) return no('La nube no dejó guardar el cambio. ' + (porQueNoSale() || 'Vuelve a intentarlo.'));
+
+            const desde = Date.now();
+            const frescas = await Red.leer('servicio/comandas', true);
+            if (frescas === undefined) return sinLinea();
+            mezclar(K.comandas, frescas, desde);
+            filas = frescas && frescas[id] ? enFilas(frescas[id].items) : undefined;
+            alCambiar();
+        }
+    }
+
+    /** Vacía la cola de lo que toque a esa comanda. false si no se pudo. */
+    async function sacarLoPendiente(id) {
+        for (let i = 0; idsEnCola().has(id); i++) {
+            if (i > 120) return false;
+            if (vaciando) { await new Promise(r => setTimeout(r, 100)); continue; }
+            await vaciarCola();
+            if (idsEnCola().has(id)) return false;
+        }
+        return true;
+    }
+
+    /* ---------- La etiqueta "Editado" ----------
+
+       Solo lleva etiqueta lo que se cambió DESPUÉS de los minutos de
+       cambio total. Antes, el asador apenas la está viendo llegar, y
+       marcarle cada corrección de los primeros segundos le enseñaría a no
+       hacer caso de la marca. Todo se apunta igual; lo que se filtra es lo
+       que se enseña. */
+
+    /**
+     * Las correcciones que esa pantalla tiene que ver, de la más vieja a
+     * la más nueva: [{ cuando, cambios: [{ texto, corto, veces, uids }] }].
+     * `uids` son los platos cambiados que siguen en la tanda, y `corto` lo
+     * mismo sin repetir el nombre del plato, para ponerlo en su renglón.
+     * El asador ve lo de sus platos; la cocina, todo menos las bebidas.
+     */
+    function edicionesDe(c, pantalla) {
+        const leToca = x => x && (pantalla === 'asador' ? x.donde === 'asador' : x.donde !== 'barra');
+
+        return Object.values((c && c.ediciones) || {})
+            .filter(e => e && typeof e.cuando === 'number' && e.cuando - llegada(c) > VENTANA)
+            .sort((a, b) => a.cuando - b.cuando)
+            .map(e => {
+                // Tres chuletas que pasan a pollo son un renglón, no tres
+                const juntos = new Map();
+                comoArreglo(e.cambios).filter(leToca).forEach(x => {
+                    const corto = textoDeCambio(x);
+                    const texto = x.plato ? `${x.plato}: ${corto}` : corto;
+                    const ya = juntos.get(texto) || { texto, corto, veces: 0, uids: [] };
+                    ya.veces += 1;
+                    if (x.uid) ya.uids.push(x.uid);
+                    juntos.set(texto, ya);
+                });
+                return { cuando: e.cuando, cambios: [...juntos.values()] };
+            })
+            .filter(e => e.cambios.length);
+    }
+
+    /** "Chuleta → Pollo Asado", "completo → sin arroz", "se quitó Chuleta". */
+    function textoDeCambio(x) {
+        return x.antes && x.ahora ? `${x.antes} → ${x.ahora}`
+             : x.ahora ? (x.plato ? x.ahora : 'se agregó ' + x.ahora)
+             : (x.plato ? 'ya no: ' : 'se quitó ') + x.antes;
     }
 
     /* ============================================================
@@ -2276,7 +2913,7 @@ const Servicio = (() => {
                 return items.length ? { ...c, items } : null;
             })
             .filter(Boolean)
-            .sort((a, b) => a.creado - b.creado);   // el más viejo primero: se sirve en orden
+            .sort(porLlegada);   // el que llegó primero va primero: se sirve en orden
     }
 
     /* ============================================================
@@ -3541,9 +4178,9 @@ const Servicio = (() => {
 
     /** "Mesa 5", "Ana · para llevar": dónde está quien pide. */
     function dondeDe(pase, cuenta) {
-        if (cuenta) return cuenta.mesa ? 'Mesa ' + cuenta.mesa : (cuenta.nombre || 'Para llevar') + ' · para llevar';
+        if (cuenta) return cuenta.mesa ? Store.nombreMesa(cuenta.mesa) : (cuenta.nombre || 'Para llevar') + ' · para llevar';
         const p = pasesLeidos[pase];
-        return p && p.mesaFinal ? 'Mesa ' + p.mesaFinal : 'Un cliente';
+        return p && p.mesaFinal ? Store.nombreMesa(p.mesaFinal) : 'Un cliente';
     }
 
     /**
@@ -4059,6 +4696,7 @@ const Servicio = (() => {
 
            Solo se salva lo que este celular aún no ha podido mandar.
            Para todo lo demás, la nube es la que sabe. */
+        if (clave === K.comandas) Object.values(remotos).forEach(ordenarFilas);
         const propios = read(clave, {});
         const pendientes = idsSoloAqui();
 
@@ -4140,6 +4778,20 @@ const Servicio = (() => {
      *
      * y el visto del pollo se apagaba solo, sin que nadie lo tocara.
      */
+    /** Las filas de la nube, cada una en su número: null donde no hay nada. */
+    function enFilas(items) {
+        if (Array.isArray(items)) return items;
+        const fuera = [];
+        Object.keys(items || {}).forEach(k => { if (/^[0-9]{1,3}$/.test(k)) fuera[Number(k)] = items[k]; });
+        return Array.from(fuera, v => v || null);
+    }
+
+    /** La comanda con sus filas en una lista sin huecos, que es como la leen todas las pantallas. */
+    function ordenarFilas(c) {
+        if (!c || typeof c !== 'object' || !c.items) return;
+        if (!Array.isArray(c.items) || c.items.some(it => !it)) c.items = enFilas(c.items).filter(Boolean);
+    }
+
     function aplicarEnRuta(clave, ruta, dato, esRetoque) {
         const partes = String(ruta || '/').split('/').filter(Boolean);
 
@@ -4159,10 +4811,24 @@ const Servicio = (() => {
         }
 
         if (esRetoque) {
-            // Campo a campo: lo que no viene en el aviso se queda como estaba
+            /* Campo a campo: lo que no viene en el aviso se queda como
+               estaba. El campo puede venir con su camino entero
+               ("items/0/menestra"): es un solo dato de un solo plato, y
+               guardarlo con ese nombre lo dejaba suelto en la comanda, sin
+               que el plato se enterara. */
             Object.keys(dato || {}).forEach(k => {
-                if (dato[k] === null) delete nodo[k];
-                else nodo[k] = dato[k];
+                const camino = k.split('/').filter(Boolean);
+                const campo = camino.pop();
+                let donde = nodo;
+                for (const paso of camino) {
+                    if (!donde[paso] || typeof donde[paso] !== 'object') {
+                        if (dato[k] === null) return;          // borrar algo que no está
+                        donde[paso] = {};
+                    }
+                    donde = donde[paso];
+                }
+                if (dato[k] === null) delete donde[campo];
+                else donde[campo] = dato[k];
             });
         } else {
             const ultima = partes[partes.length - 1];
@@ -4170,6 +4836,10 @@ const Servicio = (() => {
             else nodo[ultima] = dato;
         }
 
+        if (clave === K.comandas) {
+            if (partes.length) ordenarFilas(todo[partes[0]]);
+            else Object.values(todo).forEach(ordenarFilas);
+        }
         write(clave, todo);
     }
 
@@ -4236,6 +4906,32 @@ const Servicio = (() => {
         alCambiar();
     }
 
+    /* EL MENÚ, EN LAS PANTALLAS QUE NO LO ESCUCHAN.
+
+       La cocina, la parrilla y el que sirve no venden nada, y por eso no
+       lo leían. Pero el gerente puede crear una mesa o un plato en medio
+       del servicio: sin leerlo, la parrilla diría "Mesa 99" donde es
+       "Terraza", y la cocina no contaría el arroz de un plato que no
+       conoce.
+
+       No tiene que ser al instante y las conexiones son lo escaso, así
+       que se pregunta cada tanto. Y enseguida, si llega un pedido con
+       algo que esta pantalla todavía no conoce. */
+    let menuPedido = 0;
+
+    async function refrescarMenu() {
+        menuPedido = Date.now();
+        const m = await Red.leer('menu');
+        if (m !== undefined && Store.aplicarMenuRemoto(m, '/', false)) alCambiar();
+    }
+
+    function llegoAlgoDesconocido() {
+        const mesas = Store.getMesas().map(m => m.n);
+        return Object.values(getComandas()).some(c => c.estado === 'nuevo' &&
+            ((c.mesa && !mesas.includes(c.mesa)) ||
+             (c.items || []).some(it => !/^x/.test(String(it.platoId)) && !Store.findPlato(it.platoId))));
+    }
+
     let modoActual = null;
 
     function iniciar(cb, modo) {
@@ -4243,7 +4939,29 @@ const Servicio = (() => {
         modoActual = modo || null;
         vaciarCola();
 
+        // Lo que se cambió en el panel y se quedó a medio camino al salir de él
+        if (Store.retomarGuardado) Store.retomarGuardado(modo === 'panel');
+
         if (!Red.activo) return;
+
+        /* El panel escucha el menú en vivo y la comanda lo pregunta cada
+           seis segundos; las demás, cada tanto. */
+        const preguntaElMenu = modo === 'estacion' || modo === 'servir';
+        if (preguntaElMenu) {
+            refrescarMenu();
+            setInterval(refrescarMenu, 20000);
+        }
+
+        /* La hora de la nube, al abrir, al volver a la pantalla y cada
+           tanto: hay quien le cambia la hora al celular a mitad de noche. */
+        if (Red.ponerEnHora) {
+            const enHora = () => Red.ponerEnHora().then(si => { if (si) alCambiar(); });
+            enHora();
+            setInterval(enHora, 5 * 60000);
+            if (typeof document !== 'undefined' && document.addEventListener) {
+                document.addEventListener('visibilitychange', () => { if (!document.hidden) enHora(); });
+            }
+        }
 
         /* UNA SOLA CONEXIÓN PERMANENTE, Y SOLO PARA LAS COMANDAS.
 
@@ -4262,6 +4980,7 @@ const Servicio = (() => {
             // celular acababa de cerrar, la cuenta se vuelve a abrir
             reabrirLoQueSiguioPidiendo();
             alCambiar();
+            if (preguntaElMenu && Date.now() - menuPedido > 3000 && llegoAlgoDesconocido()) refrescarMenu();
         }, true);
 
         /* Las llamadas van por su propio canal y no dentro de la comanda,
@@ -4284,7 +5003,7 @@ const Servicio = (() => {
             alCambiar();
         }, true);
 
-        // La parrilla y la cocina no necesitan nada más que las comandas
+        // La parrilla y la cocina no necesitan nada más
         if (modo === 'estacion') return;
 
         // El que sirve necesita además las mesas, pero ni cobros ni bandeja
@@ -4321,7 +5040,7 @@ const Servicio = (() => {
                 cubiertos: c.cubiertos,
                 menestra: menestraDeComanda(c),
                 // El panel espera 'id' donde la comanda guarda 'platoId'
-                items: (c.items || []).map(it => ({
+                items: agrupar(c.items).map(it => ({
                     id: it.platoId, nombre: it.nombre, precio: it.precio,
                     cantidad: it.cantidad, llevar: it.llevar, sin: it.sin,
                     cambio: it.cambio, termino: it.termino, menestra: it.menestra
@@ -4467,19 +5186,26 @@ const Servicio = (() => {
     return {
         // consultar
         getComandas, getSesiones, getPagos, comandasDe, comandasDeSesion, comandasDeMesa,
-        sesionDeMesa, sesionesAbiertasDeMesa, cuentaDeSesion, cuentaDeMesa, pagosDeSesion,
+        sesionDeMesa, sesionesAbiertasDeMesa, mesasALaVista, mesasLibres, cuentaDeSesion, cuentaDeMesa, pagosDeSesion,
         cubiertosDeSesion, turnosDeSesion,
         estacionDe, guarnicionDe, arrozPendiente, porSacar, categoriaDe, codigoDe, etiquetaDe,
-        cambiosDe, guarnicionFinal, comoSeSirve,
+        cambiosDe, guarnicionFinal, comoSeSirve, acompanantesDe,
         // de qué es la menestra
-        clasesMenestra, nombreMenestra, pideMenestra, menestraContada, menestrasDe, menestraDeComanda,
+        clasesMenestra, nombreMenestra, pideMenestra, menestraContada, menestraPropia, menestraFija,
+        menestrasDe, menestraDeComanda,
         productoDe, nombreProducto, consumoDe, quedanDe, quedanDePlato,
         sePuedePedir, quedanTodos, revisarStock,
         cubiertosDe, nombreCorto, resumirItems, nombreInterno, nombreDeItem,
         // una cuenta: una mesa o un pedido para llevar
         sesionesDe, tandasDe, cuentaDe, nombreDeCuenta, llevarAbiertos, llevarPorNombre,
         // reglas de lo que todavía se puede tocar
-        edicionDe, graciaRestante, editableSiempre, puedeAnular,
+        edicionDe, permisoDeEdicion, graciaRestante, editableSiempre, puedeAnular, porQueYaNo,
+        // la cola del asador, y la hora con la que se mide
+        colaDeParrilla, posicionDe, llegada, ahora,
+        // lo que se corrigió pasados los minutos de cambio total
+        edicionesDe,
+        // cada plato es una fila; para enseñarlos, juntos
+        agrupar, normalizarItems,
         // la tarrina, que se pone sola
         ajustarTarrinas, tarrinasDe, llevaTarrina,
         // plato por plato en la cocina
@@ -4488,7 +5214,7 @@ const Servicio = (() => {
         rol, permisoEn, puedeTocar, puedeAnotar, puedeCobrar, puedeVerGastos,
         puedeBorrarGasto, miCorreo,
         // hacer
-        enviarComanda, editarComanda, marcarEntregado, devolverANuevo, marcarSacado, anularComanda,
+        enviarComanda, editarComanda, corregirComanda, marcarEntregado, devolverANuevo, marcarSacado, anularComanda,
         // llamar al salón desde la cocina o la parrilla
         llamar, llamadaPara, llamadaSinOir, llamadaViva, getLlamadas, puedeLlamar,
         abrirSesion, cerrarSesion, cerrarMesa, cerrarCuenta, registrarPago,
@@ -4510,7 +5236,7 @@ const Servicio = (() => {
         crearPedidoQR, estadoPedidoQR, abrirPedidoQR, aceptarPedidoQR, rechazarPedidoQR, codigoSeguro,
         leerPedidoQR, cancelarPedidoQR, leerPase, cuentaDelPase,
         // lo que el comensal elige de su plato, la misma regla en la carta y en la comanda
-        TERMINOS, opcionesDe, tieneOpciones, eleccionValida, detalleDe, comoArreglo,
+        TERMINOS, opcionesDe, carnesDelMixto, tieneOpciones, eleccionValida, detalleDe, comoArreglo,
         // lo que piden las mesas desde su celular, sin escanear otra vez
         refrescarClientes, getDesdeLasMesas, atenderLlamada, yaResuelto, llamarDesdeLaMesa, leerMiMesa,
         // a domicilio, por un enlace del gerente
@@ -4519,7 +5245,7 @@ const Servicio = (() => {
         // para el panel del gerente
         comandasComoPedidos, sesionesEntre,
         // estado del sistema
-        iniciar, hayLinea, pendientes, porQueNoSale, recibiendo, vaciarCola,
+        iniciar, hayLinea, pendientes, comoSalio, porQueNoSale, recibiendo, vaciarCola,
         apartadas, detalleApartado, descartarApartado, reintentarApartado,
         limpiarViejo, vaciarTodo, nuevoId
     };

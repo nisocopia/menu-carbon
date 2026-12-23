@@ -597,16 +597,32 @@
 .cont-tabla tr:last-child td { border-bottom: none; }
 .cont-num { text-align: right; font-weight: 600; white-space: nowrap; padding-left: 12px !important; }
 
-.stock-alarma {
-    background: #2a1212;
-    border: 1px solid #6b2020;
-    border-radius: 10px;
-    padding: 12px 14px;
-    margin-bottom: 14px;
+/* Cómo va lo que se acaba de escribir: sin guardar, guardando, guardado,
+   o por qué no. El motivo va en su propio renglón y completo: a las ocho
+   de la noche "error" no le sirve a nadie. */
+.va      { font-size: 0.74rem; color: #999; margin-left: 8px; }
+.va.bien { color: #6fcf6f; }
+.va.mal  { display: block; color: #ff8a80; margin: 3px 0 0; line-height: 1.45; }
+
+.stock-como, .plato-como { display: block; margin-top: 2px; line-height: 1.45; }
+.plato-como .va:first-child { margin-left: 0; }
+.stock-todos { margin: 0; }
+.stock-todos:empty { display: none; }
+.stock-todos .va { margin-left: 0; }
+
+/* Se enciende solo cuando hay algo que guardar */
+.btn-guardar {
+    background: #FFC107;
+    border: 1px solid #FFC107;
+    color: #111;
+    border-radius: 8px;
+    padding: 9px 12px;
+    font-family: inherit;
+    font-size: 0.8rem;
+    font-weight: 700;
+    cursor: pointer;
 }
-.stock-alarma strong { display: block; color: #ff8a80; font-size: 0.9rem; margin-bottom: 5px; }
-.stock-alarma span   { display: block; color: #bbb; font-size: 0.78rem; line-height: 1.5; }
-.stock-alarma code   { color: #FFC107; }
+.btn-guardar:disabled { background: none; border-color: #2c2c2c; color: #555; cursor: default; }
 
 .fila-stock {
     display: flex;
@@ -648,6 +664,8 @@
 .stock-vencido { font-size: 0.74rem; color: #888; font-style: italic; }
 
 .fila-stock.en-cero .in-stock { border-color: #7a2020; }
+.fila-stock.mal .in-stock { border-color: #ff5252; }
+.in-stock:focus { outline: none; border-color: #FFC107; }
 
 /* La pista bajo el nombre del plato: dónde vive su número */
 .plato-stock {
@@ -1140,8 +1158,104 @@
         gap: 16px;
     }
     .fila-acciones { margin-top: 0; }
-    .in-nombre { flex: 1; }
+    .plato-que { flex: 1; min-width: 0; }
 }
+
+/* ---------- Mesas y platos ---------- */
+
+.btn-ficha {
+    background: #1f1f1f;
+    border: 1px solid #333;
+    border-radius: 9px;
+    color: #ddd;
+    font-family: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    padding: 10px 13px;
+    cursor: pointer;
+}
+.btn-ficha:active { background: #2a2a2a; }
+.btn-ficha:disabled, .btn-principal:disabled { opacity: 0.55; cursor: default; }
+.btn-ficha.fuerte { color: #FFC107; border-color: #6b5a1f; }
+
+.mesas-fichas { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 8px; }
+.mesa-ficha {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: 66px;
+    background: #1a1a1a;
+    border: 1px solid #2f2f2f;
+    border-radius: 12px;
+    color: #fff;
+    font-family: inherit;
+    padding: 8px 6px;
+    cursor: pointer;
+}
+.mesa-ficha b { font-size: 1.35rem; line-height: 1.1; }
+.mesa-ficha b.nombre { font-size: 0.95rem; line-height: 1.2; overflow-wrap: anywhere; }
+.mesa-ficha small { font-size: 0.66rem; color: #999; line-height: 1.3; }
+.mesa-ficha small:empty { display: none; }
+.mesa-ficha.apagada { border-style: dashed; }
+.mesa-ficha.apagada b { color: #777; }
+.mesa-ficha.on { border-color: #FFC107; }
+
+.ficha {
+    display: grid;
+    gap: 14px;
+    border: 1px solid #6b5a1f;
+    border-radius: 12px;
+    background: #17150e;
+    padding: 14px;
+    margin-bottom: 14px;
+}
+.ficha h3 { font-size: 0.98rem; margin: 0; }
+.ficha .ayuda { margin: 0; }
+.ficha .campo-panel em:empty { display: none; }
+.ficha-fijo { margin: 0; padding: 12px 0; font-size: 0.93rem; }
+.ficha-mal { color: #ff8a80; font-size: 0.85rem; line-height: 1.5; margin: 0; }
+.ficha-mal:empty { display: none; }
+.ficha-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+.ficha-btns .btn-principal { width: auto; flex: 1 1 150px; }
+
+.chips-ficha { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-ficha {
+    background: #1f1f1f;
+    border: 1px solid #333;
+    border-radius: 999px;
+    color: #aaa;
+    font-family: inherit;
+    font-size: 0.84rem;
+    padding: 10px 14px;
+    cursor: pointer;
+}
+.chip-ficha.on { background: #2a2413; border-color: #FFC107; color: #FFC107; font-weight: 600; }
+
+.carta-aviso { color: #6fcf6f; font-size: 0.85rem; line-height: 1.5; margin: 0 0 12px; }
+.carta-aviso:empty { display: none; }
+.carta-aviso.mal { color: #ff8a80; }
+.fila-carta .carta-aviso { flex: 1 1 100%; margin: 2px 0 0; }
+
+#bloque-plato { scroll-margin-top: 66px; }
+.fila-carta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 11px 0;
+    border-bottom: 1px solid #222;
+}
+.fila-carta:last-child { border-bottom: none; }
+.carta-que { flex: 1 1 200px; min-width: 0; font-size: 0.95rem; }
+.carta-que b { font-weight: 500; }
+.carta-que small { display: block; color: #888; font-size: 0.75rem; line-height: 1.5; margin-top: 2px; }
+.carta-precio { color: #FFC107; font-weight: 600; font-size: 0.88rem; margin-left: 6px; }
+.carta-no { color: #ff8a80; font-size: 0.75rem; margin-left: 6px; }
+.carta-btns { display: flex; gap: 8px; }
+.fila-carta.apagada .carta-que b, .fila-carta.apagada .carta-precio { color: #777; }
 
 /* ---------- A domicilio: los enlaces ---------- */
 

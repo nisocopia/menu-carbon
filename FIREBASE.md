@@ -52,7 +52,8 @@ Pulsa **Publicar**.
 Esas reglas hacen que:
 
 - Cualquiera pueda **leer** el menú y los agotados (lo necesita el comensal)
-- Solo el gerente, con su cuenta, pueda **cambiarlos**
+- Solo el gerente, con su cuenta, pueda **cambiarlos**. El asador también, pero
+  nada más que el nombre, el precio, el agotado y cuánto hay
 - Los comensales puedan **crear** pedidos pero no leer los de otros
 - Nadie pueda borrar ni modificar pedidos ajenos
 - **Cada cuenta del local solo pueda tocar lo suyo**: el asador su
@@ -76,8 +77,11 @@ Esto es seguridad de verdad: la valida el servidor de Google, no el navegador.
 
 | Rama | Quién lee | Quién escribe |
 |---|---|---|
-| `menu`, `config` | cualquiera | solo el gerente |
-| `servicio/comandas` | cualquier cuenta del local | cada pantalla **solo su campo** |
+| `config` | cualquiera | solo el gerente |
+| `menu/overrides`, `menu/stock` | cualquiera | el gerente y el asador; la proteína, los acompañantes y desactivar un plato, **solo el gerente** |
+| `menu/mesas`, `menu/mesasClaves`, `menu/platos` | cualquiera | solo el gerente |
+| `servicio/comandas` | cualquier cuenta del local | cada pantalla **solo su campo**; los platos, con las condiciones de abajo |
+| `reloj/$uid` | cada cuenta, el suyo | cada cuenta, el suyo, y **solo la hora del servidor** |
 | `servicio/pagos` | gerente y mesero | gerente y mesero |
 | `servicio/entrantes` | cuentas del local | el comensal solo puede **crear** |
 | `servicio/tomados` | cuentas del local | solo si no existe ya (un ganador) |
@@ -89,6 +93,47 @@ Esto es seguridad de verdad: la valida el servidor de Google, no el navegador.
 | `domicilio/enlaces` | el gerente (cada enlace suelto, quien tenga su código) | el gerente; el cliente solo **suma uno** al cupo |
 | `domicilio/notas` | solo el gerente | solo el gerente |
 | `domicilio/pedidos` | el personal (cada pedido suelto, quien tenga su código) | el cliente solo **crea**, si el enlace lo permite; el personal acepta o rechaza **una vez** |
+
+**Corregir los platos de una tanda ya enviada.** Aquí es donde de verdad se
+impide cambiar la proteína cuando el asador ya la tiene. Da igual lo que enseñe la
+pantalla, o que alguien escriba por fuera de ella:
+
+- La tanda tiene que seguir en pie: ni entregada, ni anulada, ni sacada.
+- Todo cambio trae en el **mismo envío** su registro en `ediciones`: la hora del
+  servidor, quién fue y qué cambió. Sin registro no entra. De ahí sale la etiqueta
+  EDITADO, y por eso no se pierde al recargar.
+- Para cambiar **los platos**, además, una de dos: que no hayan pasado los 3 minutos
+  desde que la nube la recibió (`enviado`), o que tenga por delante las 4 tandas
+  protegidas.
+- Los acompañantes (`sin`, `cambio`, `menestra`) solo piden lo primero y el registro.
+- Las bebidas, las porciones y la tarrina se cambian hasta que se paga. Se reconocen
+  por la primera letra de su identificador.
+
+Las reglas no saben contar una lista, así que la posición se **prueba**: el celular
+dice en `delante` cuáles son las cuatro que lleva por delante, y la nube revisa, en
+el instante de guardar, que las cuatro existan, sean de la parrilla, sigan sin
+salir y hayan llegado antes. Si justo se entregó una, la prueba ya no vale y el
+cambio se rechaza.
+
+`reloj/$uid` es donde cada celular pregunta la hora: escribe "la hora del servidor"
+y lee lo que quedó. Así la cuenta atrás es la misma en todos aunque un teléfono
+esté adelantado.
+
+> **Los 3 minutos y las 4 tandas** se escriben en `js/menu-data.js`
+> (`minutosCambioTotal` y `colaProtegida`) y en ningún otro sitio. Después de
+> cambiarlos, `node scripts/poner-limites.js` los pone en estas reglas, y hay que
+> **volver a publicarlas**. Mientras no se haga, la pantalla dirá una cosa y la nube
+> hará otra.
+
+**Las mesas y los platos del panel.** `menu/mesas` lleva el nombre de cada una y si
+está activa; `menu/mesasClaves` es la lista que no deja repetir el nombre, ni aunque
+dos celulares creen la misma mesa a la vez. `menu/platos` son los platos creados
+desde el panel: el precio tiene que ser mayor que 0. Ninguna de las dos se puede
+borrar, solo desactivar.
+
+**No hay que preparar ni pasar nada a mano.** Esas ramas se crean solas la primera
+vez que hacen falta: hasta que el gerente toque una mesa, son las de siempre. Los
+pedidos que ya estaban abiertos se siguen pudiendo cobrar, entregar y anular.
 
 **El pedido con QR** (`pedidosqr`) se guarda bajo un código al azar. Nadie
 puede listarlos: solo se lee el que se tiene. Las reglas exigen que lo cree
@@ -132,11 +177,11 @@ escritura que el pedido y no pase del límite; y que entre un pedido y otro del
 mismo enlace pasen 20 segundos. La bandeja de antes (`servicio/entrantes`) ya
 solo la escribe el personal.
 
-> **Publica estas reglas ANTES de subir el código nuevo.** Con el código nuevo
-> y las reglas viejas, los pedidos con QR y a domicilio rebotan: un plato
-> "sin arroz" no entra, y pedir más sin escanear tampoco. Al comensal se le
-> dice que llame al mesero, pero el local se queda sin pedidos desde el
-> celular hasta que se publiquen.
+> **Publica estas reglas ANTES de subir el código nuevo, con el local cerrado.** Con
+> el código nuevo y las reglas viejas, los pedidos salen pero no se guarda ninguna
+> corrección de platos. Y al revés pasa lo mismo en el celular que se quedó con la
+> página vieja: manda pedidos, y lo que corrija la nube lo rechaza. Recarga las
+> pantallas después de subir.
 >
 > `node scripts/probar.js` ejecuta este mismo archivo de reglas con
 > `scripts/reglas.js` —quién puede escribir qué, con la hora y la cuenta de
