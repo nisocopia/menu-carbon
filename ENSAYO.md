@@ -713,8 +713,15 @@ Haz de cliente con mala idea, desde un celular sin cuenta.
 
 ## 23. Que suene guardado
 
-En cada celular del local, con su cuenta: el botón amarillo **Avisarme aunque esté
-guardado** → **Permitir** → **apaga la pantalla enseguida**.
+En el celular de la parrilla y en el de la cocina, con su cuenta: el botón amarillo
+**Pulsa aquí para activar las notificaciones** → **Permitir** → **apaga la pantalla
+enseguida**.
+
+- [ ] Antes de permitir, cierra la pregunta tocando fuera: el botón dice *Faltó tocar
+      Permitir* y al pulsarlo vuelve a preguntar
+- [ ] Con las notificaciones bloqueadas en los ajustes: salen los pasos, y al
+      permitirlas se activan solas
+- [ ] La comanda y la pantalla de servir no tienen ese botón
 
 - [ ] A los diez segundos suena uno de prueba en ese celular, y en ningún otro
 - [ ] **Parrilla y cocina guardadas.** El mesero manda 2 costillas y una sopa a la mesa 5:
@@ -724,8 +731,8 @@ guardado** → **Permitir** → **apaga la pantalla enseguida**.
 - [ ] Un pedido de solo bebidas no le suena a nadie
 - [ ] Cambia un plato: suena *Cambió · Mesa 5*, con lo que cambió
 - [ ] **Anula** un pedido: no suena nada, y se anula como siempre
-- [ ] **Mesero guardado.** La cocina toca la campana: *Te llaman de la cocina*
-- [ ] Un cliente con su mesa aceptada toca **Pedir la cuenta**: le suena al mesero
+- [ ] La campana y un cliente que pide la cuenta **no** mandan aviso: salen en la
+      pantalla del mesero, como siempre
 - [ ] Con la cocina **abierta y a la vista** suena ella como siempre, una sola vez
 - [ ] **Salir** de la cuenta en un celular: ya no le llega nada
 

@@ -143,7 +143,7 @@ async function main() {
 
     if (!apuntados.length) {
         console.log(`\nNo hay ningún aparato apuntado${rol ? ' en ' + rol : ''}.`);
-        console.log('Abre la pantalla en el celular y toca "Avisarme aunque esté guardado".\n');
+        console.log('Abre la pantalla en el celular y pulsa "Pulsa aquí para activar las notificaciones".\n');
         return;
     }
 

@@ -1947,17 +1947,17 @@ body.hay-nuevo::after {
 .srv-avisos.puesto i    { color: #6abf59; }
 .srv-avisos.puesto span { color: #7d9b76; }
 
-/* Se dijo que no. Desde la pagina ya no se puede volver a preguntar, asi
-   que el boton no se toca: lo unico util es decir donde se arregla. */
+/* El navegador la bloqueo. Desde la pagina ya no se puede volver a
+   preguntar: lo unico util es decir, paso a paso, donde se arregla. */
 .srv-avisos.trabado {
     background: #2a1414;
     border: 1px solid #6b2020;
     color: #ffc9c9;
-    cursor: default;
 }
 
 .srv-avisos.trabado i    { color: #ff6b6b; }
-.srv-avisos.trabado span { color: #b38080; }
+.srv-avisos.trabado span { color: #f0d0d0; font-size: 0.86rem; line-height: 1.4; margin-top: 7px; }
+.srv-avisos.trabado span b { color: #fff; }
 
 /* ============================================================
    INSTALAR LA PANTALLA

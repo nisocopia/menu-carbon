@@ -2041,8 +2041,6 @@ const Servicio = (() => {
 
             alCambiar();
         }
-        // Y que le suene aunque lleve el celular guardado. Una vez: tarde no sirve
-        if (salio && Red.avisar) Red.avisar({ que: 'llamada', aQuien });
         return salio;
     }
 

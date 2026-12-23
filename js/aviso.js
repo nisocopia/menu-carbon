@@ -20,8 +20,10 @@
 
    Con las dos últimas se cifra cada aviso, así que ni Google puede
    leer lo que dice. Se guardan en la nube bajo el papel de quien
-   entró — cocina, parrilla, mesero — que es lo que después permite
-   avisar solo a quien le toca.
+   entró, que es lo que después permite avisar solo a quien le toca.
+
+   SOLO LA PARRILLA Y LA COCINA: suena cuando hay un plato que hacer. El
+   mesero y el que sirve llevan el celular en la mano.
    ============================================================ */
 
 const Aviso = (() => {
@@ -55,6 +57,25 @@ const Aviso = (() => {
     }
 
     let apuntado = false;
+
+    /* Pulsó el botón y todavía no quedó: cerró la pregunta, o el navegador
+       la tiene bloqueada. En cuanto el permiso aparezca se termina solo,
+       aunque para darlo haya habido que ir a los ajustes y volver. */
+    const LO_QUIERE = 'menu_aviso_quiere';
+    function quiere(si) {
+        try {
+            if (si === undefined) return localStorage.getItem(LO_QUIERE) === '1';
+            if (si) localStorage.setItem(LO_QUIERE, '1');
+            else    localStorage.removeItem(LO_QUIERE);
+        } catch (e) { /* sin memoria hay que pulsar otra vez, y ya */ }
+        return !!si;
+    }
+
+    /* Hay esperas del navegador que no terminan nunca ni fallan: sin tope,
+       el botón se quedaba muerto hasta recargar. */
+    const conTope = (promesa, ms) => Promise.race([
+        promesa, new Promise((_, no) => setTimeout(() => no(new Error('tardó demasiado')), ms))
+    ]);
 
     /* Lo que este aparato recuerda de su apunte: { rol, nombre, cuando }.
        Con eso no lo escribe en la nube cada vez que se enciende la
@@ -116,12 +137,25 @@ const Aviso = (() => {
        ============================================================ */
 
     /**
-     * Pide permiso y apunta este aparato.
+     * La pregunta del navegador. Contesta 'granted', 'denied' o 'default'
+     * —la cerró sin decir nada— y PUEDE NO CONTESTAR NUNCA: si se toca
+     * fuera, algunos la dejan esperando. Por eso va aparte de apuntarse,
+     * y nadie se queda quieto hasta que responda.
      *
-     * Hay que llamarlo DESDE UN TOQUE. El navegador no deja preguntar
+     * Hay que llamarla DESDE UN TOQUE. El navegador no deja preguntar
      * por las buenas: una página que pregunta sola al abrirse recibe un
      * "no" automático en Chrome, y ese "no" ya no se puede deshacer sin
      * ir a los ajustes del sistema. Por eso solo se llama desde el botón.
+     */
+    async function preguntar() {
+        quiere(true);
+        if (Notification.permission === 'granted') return 'granted';
+        try { return await Notification.requestPermission(); }
+        catch (e) { return Notification.permission; }
+    }
+
+    /**
+     * Con el permiso ya dado, apunta este aparato.
      *
      * Devuelve { ok, motivo }.
      */
@@ -130,22 +164,13 @@ const Aviso = (() => {
             return { ok: false, motivo: 'Este local todavía no tiene los avisos montados.' };
         }
 
-        if (Notification.permission === 'denied') {
-            return { ok: false, motivo:
-                'Este aparato tiene los avisos bloqueados. Hay que permitirlos ' +
-                'en los ajustes del navegador — desde aquí ya no se puede preguntar.' };
-        }
-
         if (Notification.permission !== 'granted') {
-            const respuesta = await Notification.requestPermission();
-            if (respuesta !== 'granted') {
-                return { ok: false, motivo: 'Sin permiso no hay avisos. Se puede volver a intentar.' };
-            }
+            return { ok: false, motivo: 'Falta permitir las notificaciones.' };
         }
 
         let registro;
         try {
-            registro = await navigator.serviceWorker.ready;
+            registro = await conTope(navigator.serviceWorker.ready, 10000);
         } catch (e) {
             return { ok: false, motivo: 'La aplicación no terminó de instalarse. Recarga y vuelve a probar.' };
         }
@@ -170,6 +195,7 @@ const Aviso = (() => {
         if (!guardado.ok) return guardado;
 
         apuntado = true;
+        quiere(false);
         return { ok: true, motivo: '' };
     }
 
@@ -178,10 +204,10 @@ const Aviso = (() => {
        avisos sin mostrar nada, sería una forma de seguir a la gente por
        detrás, y por eso los navegadores no lo permiten. Aquí se cumple
        de verdad. */
-    const suscribir = registro => registro.pushManager.subscribe({
+    const suscribir = registro => conTope(registro.pushManager.subscribe({
         userVisibleOnly: true,
         applicationServerKey: aBytes(cfg.clave)
-    });
+    }), 15000);
 
     /** Lo apunta en la nube, bajo el papel de quien entró. */
     async function guardar(suscripcion, rol) {
@@ -272,6 +298,7 @@ const Aviso = (() => {
 
     /** Dejar de recibirlos en este aparato. */
     async function apagar() {
+        quiere(false);
         try {
             const registro = await navigator.serviceWorker.ready;
             const suscripcion = await registro.pushManager.getSubscription();
@@ -297,123 +324,208 @@ const Aviso = (() => {
                   await Sync.avisar({ que: 'prueba', rol: mio.rol, aparato: mio.nombre }, 2));
     }
 
-    return { posible, estado, activar, revisar, apagar, soltar, recoger, probar, nombreDe };
+    return { posible, estado, preguntar, activar, quiere, revisar, apagar, soltar, recoger, probar, nombreDe };
 
 })();
 
 
 /* ============================================================
-   EL BOTÓN, EN LAS CUATRO PANTALLAS
+   EL BOTÓN, EN LA PARRILLA Y EN LA COCINA
 
-   Va aquí y no en estacion.js ni en comanda.js porque es exactamente
-   el mismo en todas. Se engancha solo: la pantalla no tiene que
-   saber que esto existe.
+   Se engancha solo: la pantalla no tiene que saber que esto existe.
+   La comanda y la de servir cargan este archivo SIN botón, para una
+   sola cosa: si en el celular de la cocina entra el mesero, que deje
+   de sonarle lo de la cocina.
    ============================================================ */
 
 (() => {
 
     const boton = () => document.getElementById('btn-avisos');
 
-    /* El gerente entra a cualquiera: recibe lo de la pantalla que abrió. */
-    const DE_ESTA_PANTALLA = { cocina: 'cocina', parrilla: 'parrilla', comanda: 'mesero', servir: 'servir' };
+    /* Los que hacen un plato. A los demás no se les ofrece ni les llega nada. */
+    const COCINAN = ['cocina', 'parrilla'];
 
-    /** El papel de quien entró. Sin sesión no hay nada que ofrecer. */
+    const quienEntro = () => (typeof Sync !== 'undefined' && Sync.rolSesion) ? Sync.rolSesion() : null;
+
+    /** Para qué suena este aparato. El gerente recibe lo de la pantalla que abrió. */
     function papel() {
-        const rol = (typeof Sync !== 'undefined' && Sync.rolSesion) ? Sync.rolSesion() : null;
-        if (rol !== 'gerente') return rol;
-        const [cual] = /(cocina|parrilla|comanda|servir)(?=(\.html)?$)/.exec(location.pathname) || [];
-        return DE_ESTA_PANTALLA[cual] || null;
+        let rol = quienEntro();
+        if (rol === 'gerente') [rol] = /(cocina|parrilla)(?=(\.html)?$)/.exec(location.pathname) || [];
+        return COCINAN.includes(rol) ? rol : null;
+    }
+
+    /* Cuando el navegador la bloqueó no hay código que valga: la única que
+       puede abrirla es la persona, y en cada aparato está en otro sitio.
+       "Ve a los ajustes" no le sirve a nadie con las manos ocupadas. */
+    function comoPermitirlas() {
+        const ua = navigator.userAgent || '';
+        const instalada = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches;
+        if (/iPhone|iPad|iPod/i.test(ua)) return [
+            'Abre <b>Ajustes</b> del iPhone → <b>Notificaciones</b>',
+            'Busca esta aplicación y enciende <b>Permitir notificaciones</b>'];
+        if (/Android/i.test(ua) && instalada) return [
+            'En el inicio del celular, deja apretado el icono de esta aplicación y toca <b>ⓘ</b>',
+            'Entra en <b>Notificaciones</b> y enciéndelas'];
+        if (/Android/i.test(ua)) return [
+            'Toca los tres puntos <b>⋮</b> de arriba → <b>Controles del sitio</b> (o el icono a la izquierda de la dirección)',
+            'Toca <b>Permisos</b> → <b>Notificaciones</b> → <b>Permitir</b>'];
+        return [
+            'Haz clic en el icono que está a la izquierda de la dirección, arriba',
+            'Enciende <b>Notificaciones</b>'];
     }
 
     const TEXTOS = {
-        apagado: {
+        apagado: () => ({
             clase: 'ofrece',
-            html: '<i class="fas fa-bell"></i> Avisarme aunque esté guardado' +
-                  '<span>Suena aunque la pantalla esté apagada o el celular en el bolsillo</span>'
-        },
-        encendido: {
+            html: '<i class="fas fa-bell"></i> Pulsa aquí para activar las notificaciones' +
+                  '<span>Suena cuando entra un pedido, aunque la pantalla esté apagada</span>'
+        }),
+        preguntando: () => ({
+            clase: 'ofrece',
+            html: '<i class="fas fa-bell"></i> Toca <b>Permitir</b> en la pregunta que salió' +
+                  '<span>¿No la ves? Pulsa aquí otra vez</span>'
+        }),
+        'sin-contestar': () => ({
+            clase: 'ofrece',
+            html: '<i class="fas fa-bell"></i> Faltó tocar <b>Permitir</b>. Pulsa aquí otra vez' +
+                  '<span>Sale una pregunta: toca Permitir para que suene cuando entra un pedido</span>'
+        }),
+        activando: () => ({
+            clase: 'ofrece',
+            html: '<i class="fas fa-bell"></i> Activando…<span>Un momento</span>'
+        }),
+        probando: () => ({
             clase: 'puesto',
-            html: '<i class="fas fa-bell"></i> Este aparato ya recibe avisos' +
-                  '<span>Toca si quieres dejar de recibirlos aquí</span>'
-        },
-        bloqueado: {
+            html: '<i class="fas fa-bell"></i> Listo. Apaga la pantalla AHORA' +
+                  '<span>En 10 segundos tiene que sonar una de prueba en este celular</span>'
+        }),
+        encendido: () => ({
+            clase: 'puesto',
+            html: '<i class="fas fa-bell"></i> Notificaciones activadas en este aparato' +
+                  '<span>Toca si quieres dejar de recibirlas aquí</span>'
+        }),
+        bloqueado: () => ({
             clase: 'trabado',
-            html: '<i class="fas fa-ban"></i> Los avisos están bloqueados en este aparato' +
-                  '<span>Hay que permitirlos en los ajustes del navegador — desde aquí ya no se puede pedir</span>'
-        },
-        'sin-instalar': {
+            html: '<i class="fas fa-ban"></i> El navegador bloqueó las notificaciones. Se arregla así:' +
+                  [...comoPermitirlas(), 'Vuelve aquí: se activan solas']
+                      .map((paso, i) => `<span>${i + 1}. ${paso}</span>`).join('')
+        }),
+        'sin-instalar': () => ({
             clase: 'trabado',
             html: '<i class="fas fa-bell"></i> Para que este iPhone avise estando guardado' +
                   '<span>Toca Compartir → Agregar a inicio, y ábrela desde ese icono</span>'
-        }
+        })
     };
 
-    let ocupado = false;
+    let ocupado = false;          // apuntándose en la nube: dura un momento y tiene tope
+    let pregunta = null;          // 'preguntando' o 'sin-contestar'
+    let turno = 0;
+    let probando = false;         // recién activado, esperando que suene la de prueba
 
     function pintar() {
         const b = boton();
         if (!b) return;
 
-        const cual = Aviso.estado();
+        let cual = Aviso.estado();
+        if (cual === 'apagado' && Notification.permission === 'default' && (pregunta || Aviso.quiere())) cual = pregunta || 'sin-contestar';
+        if (ocupado && cual !== 'encendido') cual = 'activando';
+        if (probando && cual === 'encendido') cual = 'probando';
 
         /* Sin sesión no se ofrece: preguntar antes de saber quién entró
            dejaría el aparato apuntado con el papel equivocado, y después
            sonaría la cocina por un pedido de parrilla. */
         if (cual === 'no-se-puede' || !papel()) { b.hidden = true; return; }
 
-        const t = TEXTOS[cual] || TEXTOS.apagado;
+        const t = (TEXTOS[cual] || TEXTOS.apagado)();
         b.hidden = false;
         b.className = 'srv-avisos ' + t.clase;
-        b.innerHTML = t.html;
-        b.disabled = ocupado || cual === 'bloqueado' || cual === 'sin-instalar';
+        /* Solo si cambió: se repinta cada poco, y un botón que se rehace
+           justo debajo del dedo pierde el toque. */
+        if (b.dataset.cual !== cual) {
+            b.dataset.cual = cual;
+            b.innerHTML = t.html;
+            /* Mientras falte activarlas va arriba de los pedidos, donde se
+               ve. Ya puestas, abajo del todo, donde no estorba. */
+            const antesDe = cual === 'encendido' ? 'btn-instalar' : 'tablero';
+            const ancla = document.getElementById(antesDe);
+            if (ancla && b.dataset.antesDe !== antesDe) { ancla.before(b); b.dataset.antesDe = antesDe; }
+        }
+        b.disabled = ocupado || cual === 'sin-instalar';
     }
 
-    async function tocar() {
-        if (ocupado) return;
-        const rol = papel();
-        if (!rol) return;
+    const decir = texto => { if (typeof toast === 'function') toast(texto); };
 
+    async function hacer(que) {
         ocupado = true;
         pintar();
+        try { await que(); }
+        finally { ocupado = false; pintar(); }
+    }
 
-        try {
-            if (Aviso.estado() === 'encendido') {
-                if (confirm('¿Dejar de recibir avisos en este aparato?')) {
-                    await Aviso.apagar();
-                    if (typeof toast === 'function') toast('Este aparato ya no recibe avisos');
-                }
-            } else {
-                const r = await Aviso.activar(rol);
-                /* Y se prueba ahí mismo, con la pantalla apagada: es la
-                   única forma de saber que este celular sí suena. Que
-                   nadie se entere en pleno servicio de que no. */
-                const prueba = r.ok && await Aviso.probar();
-                const texto = !r.ok ? r.motivo
-                    : prueba ? 'Listo. APAGA LA PANTALLA: en 10 segundos te llega uno de prueba'
-                    : 'Listo: este aparato ya recibe avisos';
-                if (typeof toast === 'function') toast(texto);
-                else if (!r.ok) alert(texto);
-            }
-        } finally {
-            ocupado = false;
-            pintar();
+    /** Ya hay permiso: apuntarlo y probarlo. */
+    const terminar = rol => hacer(async () => {
+        const r = await Aviso.activar(rol);
+        /* Se prueba ahí mismo, con la pantalla apagada: es la única forma
+           de saber que este celular sí suena. Que nadie se entere en pleno
+           servicio de que no. */
+        const prueba = r.ok && await Aviso.probar();
+        if (prueba) {
+            probando = true;
+            setTimeout(() => { probando = false; pintar(); }, 15000);
+        } else decir(r.ok ? 'Listo: este aparato ya recibe notificaciones' : r.motivo);
+    });
+
+    /**
+     * EL BOTÓN NO ESPERA A LA PREGUNTA. Quien la cierra tocando fuera ni
+     * permite ni rechaza, y hay navegadores que en ese caso no contestan
+     * nunca: el botón se quedaba apagado y ya no había cómo aceptar. Ahora
+     * cada toque vuelve a preguntar, y solo cuenta el último.
+     */
+    async function tocar() {
+        const rol = papel();
+        if (ocupado || !rol) return;
+
+        if (Aviso.estado() === 'encendido') {
+            if (!confirm('¿Dejar de recibir notificaciones en este aparato?')) return;
+            await hacer(Aviso.apagar);
+            decir('Este aparato ya no recibe notificaciones');
+            return;
         }
+
+        const este = ++turno;
+        pregunta = 'preguntando';
+        pintar();
+        const dijo = await Aviso.preguntar();
+        if (este !== turno || ocupado) return;
+
+        pregunta = dijo === 'default' ? 'sin-contestar' : null;
+        if (dijo === 'granted') { await terminar(rol); return; }
+        pintar();
+        if (dijo === 'denied') decir('Siguen bloqueadas: haz los pasos que salen en el botón');
     }
 
     document.addEventListener('DOMContentLoaded', () => {
         const b = boton();
-        if (!b) return;
-        b.addEventListener('click', tocar);
+        if (b) b.addEventListener('click', tocar);
 
         /* Se revisa al abrir y al volver a la pantalla. El navegador
            puede soltar la suscripción por su cuenta —al limpiar datos, al
            actualizarse— sin decírselo a nadie; si se soltó, se vuelve a
            apuntar sin molestar, porque el permiso ya está dado. */
-        let deQuien;
-        const revisar = () => {
-            const rol = deQuien = papel();
-            (rol ? Aviso.revisar(rol) : Aviso.soltar()).then(pintar);
+        let deQuien, permiso;
+        const permisoDeAhora = () => typeof Notification === 'undefined' ? '' : Notification.permission;
+        const revisar = async () => {
+            deQuien = quienEntro();
+            permiso = permisoDeAhora();
+            const rol = papel();
             if (!document.hidden) Aviso.recoger();
+            /* El gerente que pasa a mirar otra pantalla sigue recibiendo lo
+               de la cocina. Cualquier otro que no cocina, no. */
+            if (rol) await Aviso.revisar(rol);
+            else if (deQuien !== 'gerente') await Aviso.soltar();
+            /* Lo había pulsado y el permiso llegó después, desde los ajustes */
+            if (rol && !ocupado && permiso === 'granted' && Aviso.quiere() && Aviso.estado() === 'apagado') await terminar(rol);
+            pintar();
         };
 
         revisar();
@@ -422,7 +534,7 @@ const Aviso = (() => {
         /* Y de tanto en tanto, porque entrar o salir con correo y clave no
            avisa a nadie: hasta que no hay sesión no se sabe qué papel
            tiene este aparato, y el botón no puede salir antes. */
-        setInterval(() => { if (papel() !== deQuien) revisar(); else pintar(); }, 4000);
+        setInterval(() => { if (quienEntro() !== deQuien || permisoDeAhora() !== permiso) revisar(); else pintar(); }, 4000);
     });
 
 })();

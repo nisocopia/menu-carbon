@@ -24,7 +24,7 @@
 /* Lo reescribe scripts/version.py en cada publicación. Al cambiar,
    cambia el nombre de la caja y la anterior se tira entera: así una
    pantalla nunca mezcla el HTML nuevo con el JavaScript viejo. */
-const VERSION = '202612231816';
+const VERSION = '202612231837';
 
 const CAJA = 'carbon-' + VERSION;
 
@@ -162,9 +162,8 @@ self.addEventListener('push', e => {
     e.waitUntil(ensenar(d || {}));
 });
 
-/* Los que se van sumando: pedidos en la cocina, mesas que piden. Los
-   demás (el timbre, la prueba) solo valen el último. */
-const SE_SUMAN = ['pedido', 'mesas'];
+/* Los pedidos se van sumando. De lo demás (la prueba) solo vale el último. */
+const SE_SUMAN = ['pedido'];
 const RENGLONES = 5;
 
 async function ensenar(d) {
