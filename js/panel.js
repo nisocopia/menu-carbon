@@ -382,7 +382,7 @@ function escucharNube() {
         renderStock();
         renderEditorMenu();
         renderCarta();
-    });
+    }, true);
 }
 
 /* ------------------------------------------------------------

@@ -8,7 +8,7 @@
 
    Lo único que despierta un celular dormido es un aviso que llegue de
    fuera. Este archivo hace UNA cosa: que este aparato quede apuntado
-   para recibirlos. Mandarlos es otro asunto y no está aquí.
+   para recibirlos. Quien los manda es el portero (portero/portero.mjs).
 
    LO QUE SE GUARDA
    ----------------
@@ -42,9 +42,12 @@ const Aviso = (() => {
      *   apagado       nunca se han activado en este aparato
      *   bloqueado     se dijo que no. Desde la página ya no se puede
      *                 volver a preguntar: hay que ir a los ajustes.
+     *   sin-instalar  un iPhone que la abrió en Safari: ahí Apple solo
+     *                 deja avisar a lo que está en la pantalla de inicio
      *   encendido     activado y apuntado
      */
     function estado() {
+        if (cfg.clave && navigator.standalone === false) return 'sin-instalar';
         if (!posible()) return 'no-se-puede';
         if (Notification.permission === 'denied')  return 'bloqueado';
         if (Notification.permission === 'granted') return apuntado ? 'encendido' : 'apagado';
@@ -52,6 +55,23 @@ const Aviso = (() => {
     }
 
     let apuntado = false;
+
+    /* Lo que este aparato recuerda de su apunte: { rol, nombre, cuando }.
+       Con eso no lo escribe en la nube cada vez que se enciende la
+       pantalla, borra el de antes cuando en el mismo celular entra otra
+       persona, y vuelve a apuntarse solo si el navegador lo soltó. */
+    const MI_APUNTE = 'menu_aviso_apunte';
+    const MEDIO_DIA = 12 * 3600 * 1000;
+
+    function miApunte() {
+        try { return JSON.parse(localStorage.getItem(MI_APUNTE)); } catch (e) { return null; }
+    }
+    function recordarApunte(x) {
+        try {
+            if (x) localStorage.setItem(MI_APUNTE, JSON.stringify(x));
+            else   localStorage.removeItem(MI_APUNTE);
+        } catch (e) { /* sin memoria se apunta otra vez, y ya */ }
+    }
 
     /* La clave viaja como texto y el navegador la quiere en bytes. */
     function aBytes(base64url) {
@@ -132,15 +152,7 @@ const Aviso = (() => {
 
         let suscripcion;
         try {
-            /* `userVisibleOnly` es obligatorio y significa "cada aviso que
-               reciba lo voy a enseñar". No es una formalidad: si el
-               programa recibiera avisos sin mostrar nada, sería una forma
-               de seguir a la gente por detrás, y por eso los navegadores
-               no lo permiten. Aquí se cumple de verdad. */
-            suscripcion = await registro.pushManager.subscribe({
-                userVisibleOnly: true,
-                applicationServerKey: aBytes(cfg.clave)
-            });
+            suscripcion = await suscribir(registro);
         } catch (e) {
             /* Casi siempre es que la clave del local cambió: la de antes
                sigue apuntada en este aparato y no coinciden. Se borra la
@@ -148,10 +160,7 @@ const Aviso = (() => {
             try {
                 const previa = await registro.pushManager.getSubscription();
                 if (previa) await previa.unsubscribe();
-                suscripcion = await registro.pushManager.subscribe({
-                    userVisibleOnly: true,
-                    applicationServerKey: aBytes(cfg.clave)
-                });
+                suscripcion = await suscribir(registro);
             } catch (e2) {
                 return { ok: false, motivo: 'El navegador no dejó apuntar este aparato: ' + e2.message };
             }
@@ -164,10 +173,23 @@ const Aviso = (() => {
         return { ok: true, motivo: '' };
     }
 
+    /* `userVisibleOnly` es obligatorio y significa "cada aviso que reciba
+       lo voy a enseñar". No es una formalidad: si el programa recibiera
+       avisos sin mostrar nada, sería una forma de seguir a la gente por
+       detrás, y por eso los navegadores no lo permiten. Aquí se cumple
+       de verdad. */
+    const suscribir = registro => registro.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: aBytes(cfg.clave)
+    });
+
     /** Lo apunta en la nube, bajo el papel de quien entró. */
     async function guardar(suscripcion, rol) {
         const cruda = suscripcion.toJSON();
         const nombre = await nombreDe(suscripcion.endpoint);
+        const antes = miApunte();
+        const mismo = antes && antes.nombre === nombre && antes.rol === (rol || 'otro');
+        if (mismo && Date.now() - antes.cuando < MEDIO_DIA) return { ok: true, motivo: '' };
 
         const apunte = {
             endpoint: suscripcion.endpoint,
@@ -188,6 +210,9 @@ const Aviso = (() => {
             return { ok: false, motivo:
                 'No se pudo apuntar este aparato en la nube. ' + (Sync.fallo() || '') };
         }
+        recordarApunte({ rol: apunte.rol, nombre, cuando: Date.now() });
+        // Era de otra persona, o el navegador le cambió el buzón: el viejo sobra
+        if (antes && antes.nombre && !mismo) await Sync.enviar(`avisos/${antes.rol}/${antes.nombre}`, null, 'PUT');
         return { ok: true, motivo: '' };
     }
 
@@ -204,7 +229,13 @@ const Aviso = (() => {
 
         try {
             const registro = await navigator.serviceWorker.ready;
-            const suscripcion = await registro.pushManager.getSubscription();
+            let suscripcion = await registro.pushManager.getSubscription();
+            const mia = suscripcion && suscripcion.options && suscripcion.options.applicationServerKey;
+            if (mia && aTexto(mia) !== cfg.clave) {         // es de la clave de antes: ya no le llega nada
+                await suscripcion.unsubscribe();
+                suscripcion = null;
+            }
+            if (!suscripcion && miApunte()) suscripcion = await suscribir(registro);
             if (!suscripcion) { apuntado = false; return false; }
 
             await guardar(suscripcion, rol);
@@ -216,6 +247,29 @@ const Aviso = (() => {
         }
     }
 
+    /**
+     * Se cerró la sesión: este aparato deja de recibir los avisos de esa
+     * cuenta. El apunte se recuerda, y al volver a entrar se vuelve a
+     * apuntar solo, con el papel de quien entre.
+     */
+    async function soltar() {
+        if (!apuntado && !miApunte()) return;
+        apuntado = false;
+        try {
+            const registro = await navigator.serviceWorker.ready;
+            const suscripcion = await registro.pushManager.getSubscription();
+            if (suscripcion) await suscripcion.unsubscribe();
+        } catch (e) { /* sin avisos montados no hay nada que soltar */ }
+    }
+
+    /** Los avisos que quedaron en la pantalla sobran: ya se está mirando. */
+    async function recoger() {
+        try {
+            const registro = await navigator.serviceWorker.ready;
+            (await registro.getNotifications()).forEach(n => n.close());
+        } catch (e) { /* no todos los navegadores saben */ }
+    }
+
     /** Dejar de recibirlos en este aparato. */
     async function apagar() {
         try {
@@ -223,12 +277,11 @@ const Aviso = (() => {
             const suscripcion = await registro.pushManager.getSubscription();
             if (!suscripcion) { apuntado = false; return true; }
 
-            const nombre = await nombreDe(suscripcion.endpoint);
-            const rol = (typeof Sync !== 'undefined' && Sync.rolSesion && Sync.rolSesion()) || 'otro';
-
+            const antes = miApunte();
             await suscripcion.unsubscribe();
-            if (typeof Sync !== 'undefined' && Sync.activo) {
-                await Sync.enviar(`avisos/${rol}/${nombre}`, null, 'PUT');
+            recordarApunte(null);
+            if (antes && typeof Sync !== 'undefined' && Sync.activo) {
+                await Sync.enviar(`avisos/${antes.rol}/${antes.nombre}`, null, 'PUT');
             }
             apuntado = false;
             return true;
@@ -237,16 +290,23 @@ const Aviso = (() => {
         }
     }
 
-    return { posible, estado, activar, revisar, apagar, nombreDe };
+    /** Que llegue uno de verdad a ESTE aparato, a los diez segundos. */
+    async function probar() {
+        const mio = miApunte();
+        return !!(mio && typeof Sync !== 'undefined' && Sync.avisar &&
+                  await Sync.avisar({ que: 'prueba', rol: mio.rol, aparato: mio.nombre }, 2));
+    }
+
+    return { posible, estado, activar, revisar, apagar, soltar, recoger, probar, nombreDe };
 
 })();
 
 
 /* ============================================================
-   EL BOTÓN, EN LAS TRES PANTALLAS
+   EL BOTÓN, EN LAS CUATRO PANTALLAS
 
    Va aquí y no en estacion.js ni en comanda.js porque es exactamente
-   el mismo en las tres. Se engancha solo: la pantalla no tiene que
+   el mismo en todas. Se engancha solo: la pantalla no tiene que
    saber que esto existe.
    ============================================================ */
 
@@ -254,9 +314,16 @@ const Aviso = (() => {
 
     const boton = () => document.getElementById('btn-avisos');
 
+    /* El gerente entra a cualquiera: recibe lo de la pantalla que abrió. */
+    const DE_ESTA_PANTALLA = { cocina: 'cocina', parrilla: 'parrilla', comanda: 'mesero', servir: 'servir' };
+
     /** El papel de quien entró. Sin sesión no hay nada que ofrecer. */
-    const papel = () =>
-        (typeof Sync !== 'undefined' && Sync.rolSesion) ? Sync.rolSesion() : null;
+    function papel() {
+        const rol = (typeof Sync !== 'undefined' && Sync.rolSesion) ? Sync.rolSesion() : null;
+        if (rol !== 'gerente') return rol;
+        const [cual] = /(cocina|parrilla|comanda|servir)(?=(\.html)?$)/.exec(location.pathname) || [];
+        return DE_ESTA_PANTALLA[cual] || null;
+    }
 
     const TEXTOS = {
         apagado: {
@@ -273,6 +340,11 @@ const Aviso = (() => {
             clase: 'trabado',
             html: '<i class="fas fa-ban"></i> Los avisos están bloqueados en este aparato' +
                   '<span>Hay que permitirlos en los ajustes del navegador — desde aquí ya no se puede pedir</span>'
+        },
+        'sin-instalar': {
+            clase: 'trabado',
+            html: '<i class="fas fa-bell"></i> Para que este iPhone avise estando guardado' +
+                  '<span>Toca Compartir → Agregar a inicio, y ábrela desde ese icono</span>'
         }
     };
 
@@ -293,7 +365,7 @@ const Aviso = (() => {
         b.hidden = false;
         b.className = 'srv-avisos ' + t.clase;
         b.innerHTML = t.html;
-        b.disabled = ocupado || cual === 'bloqueado';
+        b.disabled = ocupado || cual === 'bloqueado' || cual === 'sin-instalar';
     }
 
     async function tocar() {
@@ -312,11 +384,15 @@ const Aviso = (() => {
                 }
             } else {
                 const r = await Aviso.activar(rol);
-                if (typeof toast === 'function') {
-                    toast(r.ok ? 'Listo: este aparato ya recibe avisos' : r.motivo);
-                } else if (!r.ok) {
-                    alert(r.motivo);
-                }
+                /* Y se prueba ahí mismo, con la pantalla apagada: es la
+                   única forma de saber que este celular sí suena. Que
+                   nadie se entere en pleno servicio de que no. */
+                const prueba = r.ok && await Aviso.probar();
+                const texto = !r.ok ? r.motivo
+                    : prueba ? 'Listo. APAGA LA PANTALLA: en 10 segundos te llega uno de prueba'
+                    : 'Listo: este aparato ya recibe avisos';
+                if (typeof toast === 'function') toast(texto);
+                else if (!r.ok) alert(texto);
             }
         } finally {
             ocupado = false;
@@ -333,19 +409,20 @@ const Aviso = (() => {
            puede soltar la suscripción por su cuenta —al limpiar datos, al
            actualizarse— sin decírselo a nadie; si se soltó, se vuelve a
            apuntar sin molestar, porque el permiso ya está dado. */
+        let deQuien;
         const revisar = () => {
-            const rol = papel();
-            if (rol) Aviso.revisar(rol).then(pintar);
-            else pintar();
+            const rol = deQuien = papel();
+            (rol ? Aviso.revisar(rol) : Aviso.soltar()).then(pintar);
+            if (!document.hidden) Aviso.recoger();
         };
 
         revisar();
         document.addEventListener('visibilitychange', () => { if (!document.hidden) revisar(); });
 
-        /* Y de tanto en tanto, porque entrar con correo y clave no avisa
-           a nadie: hasta que no hay sesión no se sabe qué papel tiene
-           este aparato, y el botón no puede salir antes. */
-        setInterval(pintar, 4000);
+        /* Y de tanto en tanto, porque entrar o salir con correo y clave no
+           avisa a nadie: hasta que no hay sesión no se sabe qué papel
+           tiene este aparato, y el botón no puede salir antes. */
+        setInterval(() => { if (papel() !== deQuien) revisar(); else pintar(); }, 4000);
     });
 
 })();

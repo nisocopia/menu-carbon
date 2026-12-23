@@ -2442,13 +2442,22 @@ const loUltimoDelLocal = {};
 let cartaAlDia = 0;
 let preguntandoCarta = false;
 
+/** Lo del local: el portero lo da todo junto; sin portero son tres preguntas a la nube. */
+async function leerLoDelLocal() {
+    if (Nube.conPortero) return (await Nube.leer('carta', false)) || {};
+    const ramas = Object.keys(LO_DEL_LOCAL);
+    const leidas = await Promise.all(ramas.map(rama => Nube.leer(rama, false)));
+    return Object.fromEntries(ramas.map((rama, i) => [rama, leidas[i]]));
+}
+
 /** Trae la carta si lo que hay tiene más de `edad` milisegundos. Solo redibuja lo que cambió. */
 async function traerCarta(edad) {
     if (!Nube.activo || preguntandoCarta || document.hidden || Date.now() - cartaAlDia < edad) return;
     preguntandoCarta = true;
     try {
-        const leidas = await Promise.all(Object.keys(LO_DEL_LOCAL).map(async rama => {
-            const datos = await Nube.leer(rama, false);
+        const llego = await leerLoDelLocal();
+        const leidas = Object.keys(LO_DEL_LOCAL).map(rama => {
+            const datos = llego[rama];
             if (datos === undefined) return false;      // sin red: se queda lo que había
             const firma = JSON.stringify(datos);
             if (loUltimoDelLocal[rama] !== firma) {
@@ -2456,7 +2465,7 @@ async function traerCarta(edad) {
                 LO_DEL_LOCAL[rama](datos);
             }
             return true;
-        }));
+        });
         // Si alguna no llegó, se vuelve a intentar en la próxima vuelta
         if (leidas.every(Boolean)) cartaAlDia = Date.now();
     } finally {

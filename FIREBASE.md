@@ -75,23 +75,28 @@ Esto es seguridad de verdad: la valida el servidor de Google, no el navegador.
 
 #### Qué hace cada rama
 
+**La nube no le contesta a nadie sin cuenta.** El celular de un comensal habla con
+el **portero**, un programa que corre en Cloudflare ([portero/LEEME.md](portero/LEEME.md)),
+y es la cuenta del portero la que lee la carta y manda su pedido. Donde abajo dice
+*el comensal*, en las reglas es esa cuenta, y solo esa.
+
 | Rama | Quién lee | Quién escribe |
 |---|---|---|
-| `config` | cualquiera | solo el gerente |
-| `menu/overrides`, `menu/stock` | cualquiera | el gerente y el asador; la proteína, los acompañantes y desactivar un plato, **solo el gerente** |
-| `menu/mesas`, `menu/mesasClaves`, `menu/platos` | cualquiera | solo el gerente |
+| `config`, `stock` | el local y el comensal | `config`, el gerente; `stock`, quienes toman pedidos |
+| `menu/overrides`, `menu/stock` | el local y el comensal | el gerente y el asador; la proteína, los acompañantes y desactivar un plato, **solo el gerente** |
+| `menu/mesas`, `menu/mesasClaves`, `menu/platos` | el local y el comensal | solo el gerente |
 | `servicio/comandas` | cualquier cuenta del local | cada pantalla **solo su campo**; los platos, con las condiciones de abajo |
 | `reloj/$uid` | cada cuenta, el suyo | cada cuenta, el suyo, y **solo la hora del servidor** |
 | `servicio/pagos` | gerente y mesero | el mesero **agrega**, de uno en uno; borrar o cambiar, solo el gerente |
 | `servicio/sesiones` | cuentas del local | el mesero y el asador, de una en una y sin borrarlas; vaciarlas, solo el gerente |
 | `servicio/entrantes`, `servicio/pidiendo` | cuentas del local | quienes toman pedidos (es la bandeja de antes: el comensal ya no) |
 | `servicio/tomados` | cuentas del local | solo si no existe ya (un ganador) |
-| `avisos` | **solo el gerente** | cualquier cuenta, solo la suya |
+| `avisos` | **el gerente y el portero** | cualquier cuenta del local, solo la suya; el portero borra la de un aparato que ya no existe |
 | `pedidos` | solo el gerente | solo el gerente |
-| `vistas/$n` | solo el gerente | cualquiera, en un casillero del 0 al 9999 libre o de hace más de una semana |
+| `vistas/$n` | solo el gerente | el comensal, en un casillero del 0 al 9999 libre o de hace más de una semana |
 | `cupos/$n` | nadie | el comensal, **solo** junto con su primer pedido, en un puesto del 0 al 99 libre o de hace más de diez minutos |
 | `pedidosqr/$codigo` | quien tenga el código | el comensal **crea** y puede **retirar el suyo** mientras espera; el personal acepta o rechaza **una vez** y, al aceptar, apunta la cuenta |
-| `pases/$llave` | quienes toman pedidos, una por una (nadie las lista) | el comensal, **solo** junto con un pedido nuevo suyo, y una vez |
+| `pases/$llave` | quienes toman pedidos y el portero, una por una (nadie las lista) | el comensal, **solo** junto con un pedido nuevo suyo, y una vez |
 | `servicio/clientes` | quienes toman pedidos (cada mesa suelta, quien tenga su llave) | el comensal con su **llave**: un pedido esperando a la vez y una llamada por minuto; el personal marca "ya voy" |
 | `domicilio/enlaces` | el gerente (cada enlace suelto, quien tenga su código) | el gerente; el cliente solo **suma uno** al cupo |
 | `domicilio/notas` | solo el gerente | solo el gerente |
@@ -204,9 +209,9 @@ solo la escribe el personal.
 > `/servicio/entrantes/prueba` **sin autenticar** tiene que salir **denegado**.
 
 `avisos` es donde cada celular queda apuntado para recibir los avisos que
-suenan con la aplicación cerrada. **Solo el gerente la lee**, porque leerla
-es saber a qué aparatos se puede hacer sonar — y con esa cuenta entra
-justamente quien los manda.
+suenan con la aplicación cerrada. **Solo la leen el gerente y el portero**,
+porque leerla es saber a qué aparatos se puede hacer sonar, y el portero es
+quien los manda.
 
 Escribir sí puede cualquier cuenta del local, pero solo la suya: el nombre
 del sitio donde se apunta sale de la propia dirección del buzón, que solo
@@ -289,6 +294,10 @@ uid no es una clave y no sirve para entrar**. Es solo un nombre.
 > de uid. Si agregas una cuenta nueva, súmala en **todas** esas listas.
 > Y apaga el registro: **Authentication → Configuración → Acciones del
 > usuario → desmarcar "Habilitar creación (registro)"**.
+
+**Y una más, que no es de nadie: la del portero.** Se crea igual, con *Agregar
+usuario*, pero el correo y la contraseña los inventa `node portero/montar.js` y
+se copian del Bloc de notas que abre. No va en `EQUIPO`: no abre ninguna pantalla.
 
 ### 5. Copiar la configuración al menú
 

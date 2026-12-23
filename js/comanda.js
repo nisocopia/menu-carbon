@@ -3567,7 +3567,7 @@ function iniciar() {
        que el timbre se queda con la conexión y el menú pasa a la ronda. */
     if (Sync.activo) {
         const mirarElMenu = async () => {
-            const m = await Sync.leer('menu');
+            const m = await Sync.leer('menu', true);
 
             /* OJO CON LA DIFERENCIA: `undefined` es "no se pudo leer" y
                `null` es "no hay nada puesto". Tratarlos igual dejaba el

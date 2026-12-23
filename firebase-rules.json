@@ -1,7 +1,7 @@
 {
   "rules": {
     "menu": {
-      ".read": true,
+      ".read": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == 'rgi36tpn1KNHeDEqJN17dpbWguy2' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1' || auth.uid == 'eYL6FEUszadeWbFcVLSVLDswWVs2' || auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2')",
 
       "overrides": {
         ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')",
@@ -72,12 +72,12 @@
       }
     },
     "config": {
-      ".read": true,
+      ".read": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == 'rgi36tpn1KNHeDEqJN17dpbWguy2' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1' || auth.uid == 'eYL6FEUszadeWbFcVLSVLDswWVs2' || auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2')",
       ".write": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3'"
     },
 
     "stock": {
-      ".read": true,
+      ".read": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == 'rgi36tpn1KNHeDEqJN17dpbWguy2' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1' || auth.uid == 'eYL6FEUszadeWbFcVLSVLDswWVs2' || auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2')",
       ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')",
       "$producto": {
         ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9999"
@@ -358,18 +358,18 @@
         ".read": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')",
         ".write": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3'",
         "$pase": {
-          ".read": true,
+          ".read": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1' || auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2')",
           ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')",
           ".validate": "$pase.matches(/^[A-Za-z0-9_-]{22,40}$/)",
           "pedido": {
-            ".write": "root.child('pases/' + $pase + '/codigo').isString() && root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/estado').val() == 'aceptado' && root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/resuelto').val() > now - 21600000 && root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/sesion').isString() && root.child('servicio/sesiones/' + root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/sesion').val() + '/abierta').val() == true && (!data.exists() || newData.parent().parent().parent().parent().child('pedidosqr/' + data.child('codigo').val() + '/estado').val() != 'pendiente' || data.child('cuando').val() < now - 1800000)",
+            ".write": "auth != null && auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2' && (root.child('pases/' + $pase + '/codigo').isString() && root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/estado').val() == 'aceptado' && root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/resuelto').val() > now - 21600000 && root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/sesion').isString() && root.child('servicio/sesiones/' + root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/sesion').val() + '/abierta').val() == true && (!data.exists() || newData.parent().parent().parent().parent().child('pedidosqr/' + data.child('codigo').val() + '/estado').val() != 'pendiente' || data.child('cuando').val() < now - 1800000))",
             ".validate": "newData.hasChildren(['codigo', 'cuando']) && newData.child('cuando').val() == now && !root.child('pedidosqr/' + newData.child('codigo').val()).exists() && newData.parent().parent().parent().parent().child('pedidosqr/' + newData.child('codigo').val() + '/pase').val() == $pase",
             "codigo": { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{22,40}$/)" },
             "cuando": { ".validate": "newData.isNumber()" },
             "$otro": { ".validate": false }
           },
           "llama": {
-            ".write": "root.child('pases/' + $pase + '/codigo').isString() && root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/estado').val() == 'aceptado' && root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/resuelto').val() > now - 21600000 && root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/sesion').isString() && root.child('servicio/sesiones/' + root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/sesion').val() + '/abierta').val() == true && (!data.exists() || data.child('cuando').val() < now - 60000)",
+            ".write": "auth != null && auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2' && (root.child('pases/' + $pase + '/codigo').isString() && root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/estado').val() == 'aceptado' && root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/resuelto').val() > now - 21600000 && root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/sesion').isString() && root.child('servicio/sesiones/' + root.child('pedidosqr/' + root.child('pases/' + $pase + '/codigo').val() + '/sesion').val() + '/abierta').val() == true && (!data.exists() || data.child('cuando').val() < now - 60000))",
             ".validate": "newData.hasChildren(['que', 'cuando']) && newData.child('cuando').val() == now",
             "que": { ".validate": "newData.isString() && (newData.val() == 'mesero' || newData.val() == 'cuenta')" },
             "cuando": { ".validate": "newData.isNumber()" },
@@ -384,8 +384,8 @@
     "pedidosqr": {
       ".write": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3'",
       "$codigo": {
-        ".read": true,
-        ".write": "!data.exists()",
+        ".read": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1' || auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2')",
+        ".write": "auth != null && auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2' && !data.exists()",
         ".validate": "$codigo.matches(/^[A-Za-z0-9_-]{22,40}$/) && newData.hasChildren(['tipo', 'mesa', 'items', 'creado', 'estado']) && (data.exists() || (newData.child('creado').val() == now && newData.child('estado').val() == 'pendiente' && ((now - 18000000) % 86400000) >= 64200000 && ((now - 18000000) % 86400000) <= 81000000 && (newData.child('tipo').val() == 'mesa' || (newData.child('nombre').isString() && newData.child('nombre').val().length > 0)) && (newData.hasChild('pase') || (newData.hasChild('cupo') && newData.parent().parent().child('cupos/' + newData.child('cupo').val() + '/codigo').val() == $codigo && newData.parent().parent().child('cupos/' + newData.child('cupo').val() + '/cuando').val() == now)) && (!newData.hasChild('pase') || (newData.child('pase').isString() && root.child('pases/' + newData.child('pase').val() + '/codigo').isString() && root.child('pedidosqr/' + root.child('pases/' + newData.child('pase').val() + '/codigo').val() + '/estado').val() == 'aceptado' && root.child('pedidosqr/' + root.child('pases/' + newData.child('pase').val() + '/codigo').val() + '/resuelto').val() > now - 21600000 && root.child('pedidosqr/' + root.child('pases/' + newData.child('pase').val() + '/codigo').val() + '/sesion').isString() && root.child('servicio/sesiones/' + root.child('pedidosqr/' + root.child('pases/' + newData.child('pase').val() + '/codigo').val() + '/sesion').val() + '/abierta').val() == true && newData.parent().parent().child('servicio/clientes/' + newData.child('pase').val() + '/pedido/codigo').val() == $codigo))))",
         "tipo":   { ".validate": "newData.isString() && (newData.val() == 'mesa' || newData.val() == 'llevar')" },
         "mesa":   { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 99" },
@@ -418,7 +418,7 @@
           }
         },
         "estado": {
-          ".write": "data.val() == 'pendiente' && (newData.val() == 'cancelado' || (auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')))",
+          ".write": "data.val() == 'pendiente' && auth != null && ((auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2' && newData.val() == 'cancelado') || auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')",
           ".validate": "newData.isString() && ((!data.exists() && newData.val() == 'pendiente') || (data.val() == 'pendiente' && (newData.val() == 'rechazado' || newData.val() == 'cancelado' || (newData.val() == 'aceptado' && data.parent().child('creado').val() > now - 1800000))))"
         },
         "resuelto": {
@@ -456,7 +456,7 @@
     "cupos": {
       ".write": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3'",
       "$n": {
-        ".write": "!data.exists() || data.child('cuando').val() < now - 600000",
+        ".write": "auth != null && auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2' && (!data.exists() || data.child('cuando').val() < now - 600000)",
         ".validate": "$n.matches(/^[0-9]{1,2}$/) && newData.hasChildren(['cuando', 'codigo']) && newData.child('cuando').val() == now && !root.child('pedidosqr/' + newData.child('codigo').val()).exists() && newData.parent().parent().child('pedidosqr/' + newData.child('codigo').val() + '/cupo').val() == $n",
         "cuando": { ".validate": "newData.isNumber()" },
         "codigo": { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{22,40}$/)" },
@@ -468,8 +468,8 @@
     "pases": {
       ".write": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3'",
       "$llave": {
-        ".read": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1')",
-        ".write": "!data.exists()",
+        ".read": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1' || auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2')",
+        ".write": "auth != null && auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2' && !data.exists()",
         ".validate": "$llave.matches(/^[A-Za-z0-9_-]{22,40}$/) && newData.hasChildren(['codigo']) && !root.child('pedidosqr/' + newData.child('codigo').val()).exists() && newData.parent().parent().child('pedidosqr/' + newData.child('codigo').val() + '/estado').val() == 'pendiente' && !newData.parent().parent().child('pedidosqr/' + newData.child('codigo').val() + '/pase').exists() && newData.parent().parent().child('cupos/' + newData.parent().parent().child('pedidosqr/' + newData.child('codigo').val() + '/cupo').val() + '/llave').val() == $llave",
         "codigo": { ".validate": "newData.isString() && newData.val().matches(/^[A-Za-z0-9_-]{22,40}$/)" },
         "$otro": { ".validate": false }
@@ -481,22 +481,22 @@
         ".read": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3'",
         ".write": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3'",
         "$enlace": {
-          ".read": true,
+          ".read": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2')",
           ".validate": "$enlace.matches(/^[A-Za-z0-9_-]{22,40}$/) && newData.hasChildren(['expira', 'limite', 'usados', 'activo'])",
           "creado": { ".validate": "newData.isNumber()" },
           "expira": { ".validate": "newData.isNumber() && newData.val() < now + 604800000" },
           "limite": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 50" },
           "activo": { ".validate": "newData.isBoolean()" },
           "usados": {
-            ".write": "data.exists()",
+            ".write": "auth != null && auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2' && data.exists()",
             ".validate": "newData.isNumber() && newData.val() >= 0 && ((auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3') || (newData.val() == data.val() + 1 && newData.val() <= newData.parent().child('limite').val() && newData.parent().child('activo').val() == true && newData.parent().child('expira').val() > now && newData.parent().child('ultimo').val() == now && (!data.parent().child('ultimo').exists() || data.parent().child('ultimo').val() < now - 20000) && ((now - 18000000) % 86400000) >= 64200000 && ((now - 18000000) % 86400000) <= 81000000 && !data.parent().parent().parent().child('pedidos/' + $enlace + '/' + newData.parent().child('ultimoPedido').val()).exists() && newData.parent().parent().parent().child('pedidos/' + $enlace + '/' + newData.parent().child('ultimoPedido').val()).exists()))"
           },
           "ultimo": {
-            ".write": "data.parent().exists()",
+            ".write": "auth != null && auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2' && data.parent().exists()",
             ".validate": "newData.isNumber() && ((auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3') || (newData.val() == now && newData.parent().child('usados').val() == data.parent().child('usados').val() + 1))"
           },
           "ultimoPedido": {
-            ".write": "data.parent().exists()",
+            ".write": "auth != null && auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2' && data.parent().exists()",
             ".validate": "newData.isString() && newData.val().length < 41 && ((auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3') || newData.parent().child('usados').val() == data.parent().child('usados').val() + 1)"
           },
           "$otro": { ".validate": false }
@@ -518,8 +518,8 @@
         ".write": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3'",
         "$enlace": {
           "$pedido": {
-            ".read": true,
-            ".write": "!data.exists()",
+            ".read": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1' || auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2')",
+            ".write": "auth != null && auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2' && !data.exists()",
             ".validate": "$pedido.matches(/^[A-Za-z0-9_-]{16,40}$/) && newData.hasChildren(['nombre', 'telefono', 'items', 'creado', 'estado']) && (newData.hasChild('maps') || newData.child('direccion').hasChildren(['calle'])) && (data.exists() || (newData.child('creado').val() == now && newData.child('estado').val() == 'pendiente' && newData.parent().parent().parent().child('enlaces/' + $enlace + '/ultimoPedido').val() == $pedido && newData.parent().parent().parent().child('enlaces/' + $enlace + '/usados').val() == root.child('domicilio/enlaces/' + $enlace + '/usados').val() + 1))",
             "nombre":     { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length < 40 && newData.val().matches(/^[^<>]*$/)" },
             "telefono":   { ".validate": "newData.isString() && newData.val().matches(/^[0-9 +()-]{7,20}$/)" },
@@ -580,12 +580,12 @@
     },
     
     "avisos": {
-      ".read": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3'",
+      ".read": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2')",
 
       "$rol": {
         "$aparato": {
-          ".write": "auth != null && (auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == 'rgi36tpn1KNHeDEqJN17dpbWguy2' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1' || auth.uid == 'eYL6FEUszadeWbFcVLSVLDswWVs2')",
-          ".validate": "newData.hasChildren(['endpoint', 'p256dh', 'auth', 'creado'])",
+          ".write": "auth != null && ((auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3' || auth.uid == 'YHeMmcUbMFdsPQrIcvT561FDunt1' || auth.uid == 'rgi36tpn1KNHeDEqJN17dpbWguy2' || auth.uid == '0elTDMQYcHSZYZHHyZ4i3RFPQEo1' || auth.uid == 'eYL6FEUszadeWbFcVLSVLDswWVs2') || (auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2' && !newData.exists()))",
+          ".validate": "$rol.matches(/^(gerente|mesero|cocina|parrilla|servir)$/) && $aparato.matches(/^[a-f0-9]{24}$/) && newData.hasChildren(['endpoint', 'p256dh', 'auth', 'creado'])",
 
           "endpoint": {
             ".validate": "newData.isString() && newData.val().length < 600 && newData.val().beginsWith('https://')"
@@ -610,7 +610,7 @@
       ".read": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3'",
       ".write": "auth != null && auth.uid == 'fbdIzi6tOwhwJwQR6xY0MLUz4UE3'",
       "$vista": {
-        ".write": "!data.exists() || data.child('cuando').val() < now - 604800000",
+        ".write": "auth != null && auth.uid == '4EvpeleTmEfX4mwjTHszZnlSbGM2' && (!data.exists() || data.child('cuando').val() < now - 604800000)",
         ".validate": "$vista.matches(/^[0-9]{1,4}$/) && newData.hasChildren(['cuando', 'platos'])",
         "platos": { ".validate": "newData.isString() && newData.val().length < 900 && newData.val().matches(/^[A-Za-z0-9_:,-]+$/)" },
         "cuando": { ".validate": "newData.val() == now" },

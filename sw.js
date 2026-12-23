@@ -24,7 +24,7 @@
 /* Lo reescribe scripts/version.py en cada publicación. Al cambiar,
    cambia el nombre de la caja y la anterior se tira entera: así una
    pantalla nunca mezcla el HTML nuevo con el JavaScript viejo. */
-const VERSION = '202612231722';
+const VERSION = '202612231816';
 
 const CAJA = 'carbon-' + VERSION;
 
@@ -159,29 +159,62 @@ self.addEventListener('push', e => {
        que pase con el mensaje, algo se muestra. */
     let d = {};
     try { d = e.data ? e.data.json() : {}; } catch (err) { /* llegó vacío o roto */ }
-
-    const titulo = d.titulo || 'Pedido nuevo';
-
-    e.waitUntil(self.registration.showNotification(titulo, {
-        body: d.cuerpo || 'Entró un pedido. Abre la pantalla para verlo.',
-        icon: d.icono || 'img/app/cocina-192.png',
-        badge: d.icono || 'img/app/cocina-192.png',
-
-        /* Dos avisos del mismo sitio se pisan en vez de apilarse: con
-           seis mesas seguidas, seis avisos idénticos tapan la pantalla y
-           el celular tarda medio minuto en dejar de sonar. */
-        tag: d.grupo || 'pedido',
-        renotify: true,
-
-        /* No se va solo. Un aviso que se desvanece a los cinco segundos
-           mientras la cocina tiene las manos en la plancha no lo ve
-           nadie: se queda hasta que alguien lo toque. */
-        requireInteraction: true,
-
-        vibrate: [220, 90, 220, 90, 320],
-        data: { destino: d.destino || 'cocina.html' }
-    }));
+    e.waitUntil(ensenar(d || {}));
 });
+
+/* Los que se van sumando: pedidos en la cocina, mesas que piden. Los
+   demás (el timbre, la prueba) solo valen el último. */
+const SE_SUMAN = ['pedido', 'mesas'];
+const RENGLONES = 5;
+
+async function ensenar(d) {
+    const grupo   = d.grupo || 'pedido';
+    const destino = d.destino || 'cocina.html';
+    const nuevo   = { titulo: d.titulo || 'Pedido nuevo',
+                      cuerpo: d.cuerpo || 'Entró un pedido. Abre la pantalla para verlo.' };
+
+    let renglones = [nuevo], cuantos = 1, mirando = false;
+    try {
+        /* Dos avisos del mismo sitio se pisan en vez de apilarse: con seis
+           mesas seguidas, seis avisos tapan la pantalla. Pero el que pisa
+           cuenta también lo que tapó, o parecería que entró uno solo. */
+        if (SE_SUMAN.includes(grupo)) {
+            const antes = (await self.registration.getNotifications({ tag: grupo })).map(n => n.data || {})[0];
+            if (antes && antes.renglones) {
+                renglones = renglones.concat(antes.renglones).slice(0, RENGLONES);
+                cuantos += antes.cuantos || 0;
+            }
+        }
+        /* Con esa pantalla a la vista ya suena ella: el aviso sale mudo y
+           se quita solo. La prueba no, que es para oírla. */
+        const ventanas = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        mirando = grupo !== 'prueba' && ventanas.some(c => c.visibilityState === 'visible' && c.url.includes(destino));
+    } catch (err) { /* pase lo que pase, se enseña */ }
+
+    await self.registration.showNotification(
+        cuantos > 1 ? `${nuevo.titulo} y ${cuantos - 1} más` : nuevo.titulo,
+        Object.assign({
+            body: cuantos > 1 ? renglones.map(r => `${r.titulo}: ${r.cuerpo}`).join('\n') : nuevo.cuerpo,
+            icon: d.icono || 'img/app/cocina-192.png',
+            badge: d.icono || 'img/app/cocina-192.png',
+            tag: grupo,
+            data: { destino, renglones, cuantos }
+        }, mirando ? { silent: true } : {
+            renotify: true,
+
+            /* No se va solo. Un aviso que se desvanece a los cinco segundos
+               mientras la cocina tiene las manos en la plancha no lo ve
+               nadie: se queda hasta que alguien lo toque. */
+            requireInteraction: true,
+
+            vibrate: [220, 90, 220, 90, 320]
+        }));
+
+    if (mirando) {
+        await new Promise(sigue => setTimeout(sigue, 3000));
+        (await self.registration.getNotifications({ tag: grupo })).forEach(n => n.close());
+    }
+}
 
 self.addEventListener('notificationclick', e => {
     e.notification.close();

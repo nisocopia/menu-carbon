@@ -359,7 +359,7 @@ const Servicio = (() => {
                 if (mismaTarea(cola[0], tarea)) {
                     cola = cola.slice(1);
                     write(K.cola, cola);
-                    if (salio) anotarSalida(tarea);
+                    if (salio) { anotarSalida(tarea); avisarDeLoQueSalio(tarea); }
                 }
                 marcarLinea(true);
                 // Si no, lo que ya salió seguía pintado como "sin enviar"
@@ -428,6 +428,21 @@ const Servicio = (() => {
         Object.keys(recienSalidos).forEach(k => {
             if (ahora - recienSalidos[k] > 60000) delete recienSalidos[k];
         });
+    }
+
+    /**
+     * Que suenen los celulares guardados de la parrilla y la cocina.
+     *
+     * Solo cuando el pedido YA está en la nube: avisar antes sería hacer
+     * que el asador saque el celular del bolsillo para no ver nada. Avisan
+     * los pedidos nuevos y los corregidos, que son los que hacen sonar la
+     * pantalla cuando está abierta. No se espera la respuesta.
+     */
+    function avisarDeLoQueSalio(tarea) {
+        const [, id] = /^servicio\/comandas\/([^/]+)$/.exec(tarea.rama) || [];
+        const v = tarea.valor || {};
+        const cuenta = tarea.metodo === 'PATCH' ? v.edicion : v.estado === 'nuevo';
+        if (id && cuenta && Red.avisar) Red.avisar({ que: 'comanda', id, edicion: v.edicion || '' }, 4);
     }
 
     /**
@@ -2026,6 +2041,8 @@ const Servicio = (() => {
 
             alCambiar();
         }
+        // Y que le suene aunque lleve el celular guardado. Una vez: tarde no sirve
+        if (salio && Red.avisar) Red.avisar({ que: 'llamada', aQuien });
         return salio;
     }
 
@@ -5136,7 +5153,7 @@ const Servicio = (() => {
 
     async function refrescarMenu() {
         menuPedido = Date.now();
-        const m = await Red.leer('menu');
+        const m = await Red.leer('menu', true);
         if (m !== undefined && Store.aplicarMenuRemoto(m, '/', false)) alCambiar();
     }
 

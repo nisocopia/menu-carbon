@@ -142,24 +142,42 @@ const FIREBASE = {
    fuera. Eso lo reparte Google, y para que no lo pueda usar cualquiera
    va firmado con una clave que es de este local.
 
-   CÓMO SE LLENA:
-
-       node scripts/generar-clave-push.js
-
-   imprime dos claves. La PÚBLICA se pega aquí abajo. La PRIVADA NO va
-   al repositorio: se guarda aparte y solo la tiene quien manda los
-   avisos.
+   Los manda el portero (ver abajo). La clave tiene dos mitades: la
+   PÚBLICA es esta de aquí, y la PRIVADA está guardada en Cloudflare y
+   en ningún otro sitio. Las pone `node portero/montar.js`.
 
    SI SE DEJA VACÍO no pasa nada: las pantallas siguen sonando como
    hasta ahora, solo que sin avisar con el celular guardado.
    ------------------------------------------------------------ */
 
 const PUSH = {
-    clave: '',
+    clave: 'BO4pQSQSIlg75XVwlIbhi8IL6f1KQyEOhx3_8-KhwPaWzQ5GN_YZLn2m90PUwn9tvJUvlL2RhulDpnctqyk7p30',
 
     /* A quién escribirle si un aviso da problemas. Lo exige el estándar
-       y lo lee una persona de Google, no un programa. */
-    contacto: ''   // mailto:tu-correo — solo si algún día se montan los avisos
+       y lo lee una persona de Google, no un programa. Vale una página. */
+    contacto: 'https://nisocopia.github.io/menu-carbon/'
+};
+
+/* ------------------------------------------------------------
+   EL PORTERO
+
+   Un programa pequeño que corre en Cloudflare y está en la puerta de la
+   nube. El celular de un comensal no tiene cuenta: le habla al portero,
+   y es él quien le habla a la nube. Así la nube no le contesta a ningún
+   desconocido, y nadie puede gastar a propósito el límite del mes. De
+   paso es el que manda los avisos de arriba.
+
+   LO DEL LOCAL NO PASA POR AQUÍ: la comanda, la parrilla y la cocina van
+   directo a la nube, con su cuenta. Si el portero se cae, los comensales
+   ven la carta sin los agotados y piden al mesero; lo demás, igual.
+
+   SI SE DEJA VACÍO los comensales van directo a la nube, como antes. Pero
+   entonces las reglas de Firebase tienen que ser las de antes también:
+   con las de ahora, la nube solo le abre al portero.
+   ------------------------------------------------------------ */
+
+const PORTERO = {
+    url: 'https://portero.menu-carbon.workers.dev'        // https://portero.….workers.dev
 };
 
 /* ------------------------------------------------------------

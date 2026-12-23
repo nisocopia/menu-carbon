@@ -7,3 +7,7 @@ CUENTAS.md
 Thumbs.db
 .DS_Store
 desktop.ini
+
+# Lo que deja la herramienta de Cloudflare al subir el portero (lleva el
+# nombre de la cuenta).
+.wrangler/
