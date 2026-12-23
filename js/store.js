@@ -962,13 +962,19 @@ const Store = (() => {
      * Se llama cuando se va o cuando pide, no mientras hace scroll: no
      * hay ninguna prisa por este dato y sí la hay por que la red esté
      * libre para lo que sí importa, que es el pedido.
+     *
+     * VA A UN CASILLERO NUMERADO, no a una lista sin fondo. Esto lo puede
+     * escribir cualquiera que abra la carta, y una lista que solo crece la
+     * puede llenar un robot hasta tumbar la nube entera. Son diez mil
+     * casilleros, cada uno se puede volver a usar a la semana, y si justo
+     * le toca uno ocupado se pierde la cuenta de una visita: nada.
      */
     function enviarVistas() {
-        const platos = vistasPorMandar;
+        const platos = Object.keys(vistasPorMandar).map(id => id + ':' + Math.min(999, vistasPorMandar[id])).join(',').slice(0, 899);
         vistasPorMandar = {};
-        if (!Object.keys(platos).length) return;
-        if (typeof Sync !== 'undefined' && Sync.activo) {
-            Sync.agregar('vistas', { platos, cuando: Date.now() });
+        if (!platos) return;
+        if (typeof Sync !== 'undefined' && Sync.activo && Sync.todoONada) {
+            Sync.todoONada({ ['vistas/' + Math.floor(Math.random() * 10000)]: { platos, cuando: { '.sv': 'timestamp' } } });
         }
     }
 
@@ -977,8 +983,14 @@ const Store = (() => {
         const total = Object.assign({}, read(K.vistas, {}));
         Object.values(remotas || {}).forEach(v => {
             if (!v) return;
-            // Lo que se guarda hoy: una visita entera en un solo registro
-            if (v.platos) {
+            // Lo que se guarda hoy: una visita entera escrita en un renglón, "p1:3,c2:1"
+            if (typeof v.platos === 'string') {
+                v.platos.split(',').forEach(par => {
+                    const [id, n] = par.split(':');
+                    if (id && Number(n) > 0) total[id] = (total[id] || 0) + Math.min(999, Number(n));
+                });
+            // Lo de antes de los casilleros, plato por plato
+            } else if (v.platos) {
                 Object.keys(v.platos).forEach(id => {
                     total[id] = (total[id] || 0) + (Number(v.platos[id]) || 0);
                 });

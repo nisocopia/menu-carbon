@@ -115,7 +115,7 @@ const EQUIPO = {
    SINCRONIZACIÓN EN VIVO  (opcional)
 
    Con esto configurado, cuando el gerente marca un plato como agotado
-   desaparece del menú de TODOS los celulares en segundos, y los pedidos
+   desaparece del menú de TODOS los celulares en menos de un minuto, y los pedidos
    le llegan al panel en vivo.
 
    Si se deja vacío, el menú funciona igual que siempre, pero cada

@@ -3939,7 +3939,21 @@ const Servicio = (() => {
      * aquí. Lo que significa cada cosa lo vuelve a mirar el mesero al
      * aceptarlo (ver eleccionValida): de aquí no sale nada sin revisar.
      */
-    const texto = (v, max) => String(v == null ? '' : v).slice(0, max);
+    const texto = (v, max) => sinEtiquetas(v).slice(0, max);
+
+    /* Las reglas no dejan pasar < ni > en lo que escribe un comensal: son
+       los dos signos con los que se cuela código en una página. Aquí se
+       cambian por unos parecidos, para que un "gracias <3" llegue igual
+       en vez de tumbar el pedido entero. */
+    const sinEtiquetas = v => String(v == null ? '' : v).replace(/</g, '‹').replace(/>/g, '›');
+
+    /* Un enlace de Google Maps, y de nadie más. El cliente de domicilio
+       pega el suyo y al mesero le sale un botón "Abrir en Google Maps":
+       con cualquier dirección ahí, ese botón llevaría a donde quisiera un
+       desconocido —a una copia de la pantalla de entrar, por ejemplo—.
+       La misma lista está en las reglas de Firebase. */
+    const MAPS_GOOGLE = /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.(com|[a-z][a-z]|com?\.[a-z][a-z])|(www\.)?google\.(com|[a-z][a-z]|com?\.[a-z][a-z])\/maps)[\/?][^<>" ]*$/;
+    const esMapsDeGoogle = url => MAPS_GOOGLE.test(String(url || ''));
     const platosDelComensal = items => (items || []).slice(0, 60).map(it => {
         const plato = {
             platoId: texto(it.platoId || it.id, 39),
@@ -4006,6 +4020,48 @@ const Servicio = (() => {
      * celular esperando), 'no-salio' (la red). Y del que se quería cambiar:
      * 'ya-aceptado', 'ya-rechazado', o 'ya-no-esta' (se vació el servicio).
      */
+    /*
+     * EL CUPO: cuántos pedidos sin pase caben en diez minutos.
+     *
+     * Quien pide por primera vez no tiene cuenta ni pase, así que la nube
+     * no puede distinguir a un cliente de un robot. Lo que sí puede es no
+     * dejar entrar más de la cuenta: hay cien puestos (`cupos/0` a
+     * `cupos/99`), cada pedido nuevo ocupa uno y el puesto se libera a los
+     * diez minutos. Una noche llena no pasa de treinta; un robot que mande
+     * miles se queda en cien, y no llena la base de datos ni la apaga.
+     *
+     * El que ya está en su mesa y pide más va con su pase y no gasta cupo:
+     * a ese no lo deja fuera nadie.
+     *
+     * El puesto se escoge al azar. Si justo está ocupado se prueba otro.
+     * El intento sin cupo es para las reglas de antes, que no lo conocen:
+     * así da igual qué se publique primero, la página o las reglas.
+     */
+    async function mandarConCupo(rutas, codigo, llave, reemplaza) {
+        const intento = conCupo => {
+            if (!conCupo) return Red.todoONada(rutas);
+            const n = String(Math.floor(Math.random() * 100));
+            const puesto = { codigo, cuando: HORA_DEL_SERVIDOR };
+            if (llave) puesto.llave = llave;
+            return Red.todoONada(Object.assign({}, rutas, {
+                ['pedidosqr/' + codigo]: Object.assign({}, rutas['pedidosqr/' + codigo], { cupo: n }),
+                ['cupos/' + n]: puesto
+            }));
+        };
+
+        const dijoQueNo = x => x && (x.status === 401 || x.status === 403);
+        let r = await intento(true);
+        if (!dijoQueNo(r) || !horaDePedir().ok) return r;
+        /* Cambiando un pedido que ya no espera, lo que rebota es eso y no
+           el puesto: insistir no arregla nada. */
+        if (reemplaza && (await Red.leer(`pedidosqr/${reemplaza}/estado`, false)) !== 'pendiente') return r;
+        for (const conCupo of [false, true, true, true]) {
+            r = await intento(conCupo);
+            if (!dijoQueNo(r)) return r;
+        }
+        return r;
+    }
+
     async function crearPedidoQR({ tipo, mesa, nombre, items, nota, codigo, pase, reemplaza, llave }) {
         const c = codigo || codigoSeguro(16);
         const llevar = tipo === 'llevar';
@@ -4014,11 +4070,11 @@ const Servicio = (() => {
             tipo: llevar ? 'llevar' : 'mesa',
             mesa: llevar ? 0 : Math.max(0, Math.min(99, Number(mesa) || 0)),
             items: platosDelComensal(items),
-            nota: String(nota || '').slice(0, 299),
+            nota: texto(nota, 299),
             creado: HORA_DEL_SERVIDOR,
             estado: 'pendiente'
         };
-        if (llevar) pedido.nombre = String(nombre || '').trim().slice(0, 39);
+        if (llevar) pedido.nombre = texto(String(nombre || '').trim(), 39);
         const conPase = FORMA_CODIGO.test(String(pase || ''));
         if (conPase) pedido.pase = pase;
 
@@ -4032,7 +4088,7 @@ const Servicio = (() => {
         const cambia = FORMA_CODIGO.test(String(reemplaza || '')) && reemplaza !== c;
         if (cambia) rutas[`pedidosqr/${reemplaza}/estado`] = 'cancelado';
 
-        const r = await Red.todoONada(rutas);
+        const r = conPase ? await Red.todoONada(rutas) : await mandarConCupo(rutas, c, conLlave ? llave : '', cambia ? reemplaza : '');
         if (r && r.ok) return { ok: true, codigo: c, llave: conLlave ? llave : '' };
 
         // ¿Llegó el intento anterior y lo que se perdió fue la respuesta?
@@ -4477,21 +4533,21 @@ const Servicio = (() => {
         if (leido.estado !== 'ok') return { ok: false, motivo: leido.estado };
 
         const pedido = {
-            nombre: String(nombre || '').trim().slice(0, 39),
+            nombre: texto(String(nombre || '').trim(), 39),
             telefono: String(telefono || '').trim().slice(0, 20),
             items: platosDelComensal(items),
-            nota: String(nota || '').slice(0, 299),
+            nota: texto(nota, 299),
             creado: HORA_DEL_SERVIDOR,
             estado: 'pendiente'
         };
         const dir = {};
         ['ciudad', 'sector', 'calle', 'numero'].forEach(k => {
-            const v = String((direccion || {})[k] || '').trim().slice(0, 119);
+            const v = texto(String((direccion || {})[k] || '').trim(), 119);
             if (v) dir[k] = v;
         });
         if (Object.keys(dir).length) pedido.direccion = dir;
         if (maps) pedido.maps = String(maps).trim().slice(0, 299);
-        if (referencia) pedido.referencia = String(referencia).trim().slice(0, 199);
+        if (referencia) pedido.referencia = texto(String(referencia).trim(), 199);
 
         const base = `domicilio/enlaces/${enlace}/`;
         const r = await Red.todoONada({
@@ -5393,7 +5449,7 @@ const Servicio = (() => {
         enviarEntrante, getEntrantes, confirmarEntrante, descartarEntrante,
         horaDePedir, soltarCerrojo,
         // el pedido del comensal con su QR
-        crearPedidoQR, estadoPedidoQR, abrirPedidoQR, aceptarPedidoQR, rechazarPedidoQR, codigoSeguro,
+        crearPedidoQR, estadoPedidoQR, abrirPedidoQR, aceptarPedidoQR, rechazarPedidoQR, codigoSeguro, esMapsDeGoogle,
         leerPedidoQR, cancelarPedidoQR, leerPase, cuentaDelPase,
         // lo que el comensal elige de su plato, la misma regla en la carta y en la comanda
         TERMINOS, opcionesDe, carnesDelMixto, tieneOpciones, eleccionValida, detalleDe, comoArreglo,

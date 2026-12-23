@@ -834,7 +834,7 @@ queda libre y su color se va con ella. La marca se guarda por sesión y no
 por número de mesa, así que la gente que se siente después en la 7 no
 hereda el verde de los anteriores.
 
-Solo aparece en la cuenta `servir@gmail.com`. Quien entre a mirar esta
+Solo aparece en la cuenta del que sirve. Quien entre a mirar esta
 pantalla ve las mesas como siempre.
 
 ### Quién puede tocar qué
@@ -1258,11 +1258,11 @@ hora de pedir de siempre. El celular olvida la mesa solo, o cuando el cliente
 toca *Ya no estoy en esta mesa*.
 
 **Lo que queda como antes, y se sabe:** cualquiera puede crear pedidos con QR
-en la hora de pedir —sin enseñárselos a nadie no llegan a ninguna pantalla—, y
-quien tenga a la vista el QR de un pedido que **todavía espera** puede
-retirarlo. Lo primero no tiene arreglo sin un servidor propio, y vaciar el
-servicio cada noche se los lleva. Lo segundo se ve en el celular del cliente
-en segundos, y vuelve a enviarlo.
+en la hora de pedir —sin enseñárselos a nadie no llegan a ninguna pantalla, y
+entran como mucho cien cada diez minutos—, y quien tenga a la vista el QR de un
+pedido que **todavía espera** puede retirarlo. Lo primero se lo lleva vaciar el
+servicio cada noche. Lo segundo se ve en el celular del cliente en segundos, y
+vuelve a enviarlo.
 
 ### Llamar al mesero y pedir la cuenta
 
@@ -1543,7 +1543,64 @@ dispositivo trabaja sobre su propia copia.
 
 ---
 
+## A prueba de ataques
+
+El sitio es público y su código también. Se da por hecho que alguien lo va a leer
+entero, así que nada de lo de abajo depende de que no se sepa.
+
+**Lo que escribe un cliente nunca se convierte en código.** Su nombre, su nota y su
+dirección los ve el mesero, la cocina y el panel. Si se pintaran tal cual, un
+"nombre" con código dentro correría en el celular del local y se llevaría la cuenta
+del que lo mira. Hay tres barreras, y cada una basta sola:
+
+1. todo texto pasa por `esc()` (en el panel y la carta, `escapar()`) antes de
+   dibujarse. **Si agregas un `${...}` con algo que escribe una persona, límpialo**:
+   `probar.js` lee las pantallas y dice cuál falta;
+2. cada página lleva arriba una política (`Content-Security-Policy`) que solo deja
+   correr los `.js` del sitio y hablar con la base de datos. Por eso **no puede haber
+   `onclick=""` ni `<script>` con código dentro del HTML**: el navegador no los corre.
+   Un servicio nuevo de fuera —un mapa, una fuente, un contador— hay que apuntarlo ahí;
+3. las reglas de Firebase no aceptan `<` ni `>` en lo que manda un cliente. La página
+   los cambia por unos parecidos, para que un "gracias <3" llegue igual.
+
+**Un robot no puede llenar la base de datos.** Lo que se puede escribir sin cuenta
+tiene un tope que cumple el servidor:
+
+| Qué | Tope |
+|---|---|
+| Primer pedido de un celular (`cupos`) | 100 cada diez minutos, entre todos |
+| Pedir más, ya en la mesa | uno esperando a la vez; no gasta cupo |
+| Llamar al mesero | una vez por minuto |
+| A domicilio | los pedidos del enlace, cada 20 segundos |
+| Qué platos se miran (`vistas`) | diez mil casilleros, que se reusan a la semana |
+
+Si un robot se come los cien cupos, el cliente nuevo lee que llame al mesero. Los que
+ya están pidiendo, la comanda, la parrilla y la cocina siguen igual.
+
+**El cliente no ocupa líneas.** La nube gratis aguanta cien conexiones abiertas a la
+vez. Cada carta abierta gastaba tres: con treinta y pico clientes mirando, la cocina
+podía quedarse fuera. Ahora la carta pregunta al abrirse, cada cuarenta segundos y al
+abrir el pedido, y cuelga. Un agotado tarda hasta un minuto en verse en la carta; en la
+comanda, lo de siempre.
+
+**Un celular del local perdido no borra la noche.** Las cuentas de las mesas, los
+cobros y los fiados se escriben de uno en uno. Solo el gerente vacía. Un cobro hecho
+no se borra ni se rebaja desde la cuenta del mesero.
+
+**Las reglas tienen un límite:** la carta es pública y la nube gratis tiene un tope de uso al
+mes. Mira de vez en cuando *Realtime Database → Uso* en la consola, y ten el cuaderno a mano.
+
+**Si se pierde un celular del local**, en la consola de Firebase, *Authentication →
+Users*, los tres puntos de esa cuenta → **Inhabilitar cuenta**. En menos de una hora
+ese celular deja de poder escribir. Después se le pone otra clave y se vuelve a habilitar.
+
+---
+
 ## Antes de subir cambios
+
+> **Al publicar los cupos (diciembre de 2026) el orden es al revés:** primero la
+> página y después las reglas, con el local cerrado. La página nueva funciona con las
+> reglas de antes; la de antes no puede mandar pedidos con QR con las reglas nuevas.
 
 > **Si cambiaste `firebase-rules.json`, publica las reglas PRIMERO** y sube el
 > código después, con el local cerrado. Con el código nuevo y las reglas viejas,

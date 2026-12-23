@@ -3,6 +3,12 @@
 
 <head>
     <meta charset="UTF-8">
+    <!-- Qué puede hacer esta página, y nada más. Aunque un cliente lograra
+         colar código en su nombre o en su nota, el navegador no lo corre:
+         solo valen los archivos .js del sitio. Por eso aquí no puede haber
+         onclick="" ni <script> escrito dentro del HTML: no funcionarían. -->
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://*.firebaseio.com https://*.firebasedatabase.app https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#111111">
 
@@ -39,9 +45,9 @@
     <link rel="preload" href="fonts/poppins-400.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="preload" href="fonts/poppins-700.woff2" as="font" type="font/woff2" crossorigin>
 
-    <link rel="stylesheet" href="css/fuentes.css?v=202612231650">
-    <link rel="stylesheet" href="css/iconos.css?v=202612231650">
-    <link rel="stylesheet" href="css/style.css?v=202612231650">
+    <link rel="stylesheet" href="css/fuentes.css?v=202612231722">
+    <link rel="stylesheet" href="css/iconos.css?v=202612231722">
+    <link rel="stylesheet" href="css/style.css?v=202612231722">
 </head>
 
 <body>
@@ -262,12 +268,12 @@
     </div>
 
     <!-- BOTÓN JUEGOS -->
-    <button class="games-float-btn" onclick="openGamesHub()" aria-label="Juegos"><i class="fas fa-gamepad"></i></button>
+    <button class="games-float-btn" data-juego="abrir" aria-label="Juegos"><i class="fas fa-gamepad"></i></button>
 
     <!-- MODAL JUEGOS -->
     <div id="games-modal" class="games-overlay">
         <div class="games-container">
-            <button class="games-close-btn" onclick="closeGamesHub()">✕</button>
+            <button class="games-close-btn" data-juego="cerrar">✕</button>
 
             <!-- HUB -->
             <div id="games-hub">
@@ -276,15 +282,15 @@
                     <p>Mientras esperas tu pedido</p>
                 </div>
                 <div class="games-hub-grid">
-                    <button class="game-option-btn" onclick="startGame('memory')">
+                    <button class="game-option-btn" data-juego="memory">
                         <span class="game-icon"><i class="fas fa-clone"></i></span>
                         <span class="game-name">Memoria</span>
                     </button>
-                    <button class="game-option-btn" onclick="startGame('ruleta')">
+                    <button class="game-option-btn" data-juego="ruleta">
                         <span class="game-icon"><i class="fas fa-sync-alt"></i></span>
                         <span class="game-name">Ruleta</span>
                     </button>
-                    <button class="game-option-btn" onclick="startGame('puzzle')">
+                    <button class="game-option-btn" data-juego="puzzle">
                         <span class="game-icon"><i class="fas fa-puzzle-piece"></i></span>
                         <span class="game-name">Rompecabezas</span>
                     </button>
@@ -294,7 +300,7 @@
             <!-- MEMORIA -->
             <div id="game-memory" style="display:none">
                 <div class="game-header">
-                    <button class="back-btn" onclick="backToHub()">← Volver</button>
+                    <button class="back-btn" data-juego="volver">← Volver</button>
                     <h3><i class="fas fa-clone"></i> Memoria</h3>
                 </div>
                 <div class="game-stats">
@@ -302,13 +308,13 @@
                     <span>Tiempo: <strong id="memory-time">0s</strong></span>
                 </div>
                 <div id="memory-board" class="memory-board"></div>
-                <button class="game-btn" onclick="startMemory()">Reiniciar</button>
+                <button class="game-btn" data-juego="otra-memoria">Reiniciar</button>
             </div>
 
             <!-- RULETA -->
             <div id="game-ruleta" style="display:none">
                 <div class="game-header">
-                    <button class="back-btn" onclick="backToHub()">← Volver</button>
+                    <button class="back-btn" data-juego="volver">← Volver</button>
                     <h3><i class="fas fa-sync-alt"></i> ¿Qué pido hoy?</h3>
                 </div>
                 <div class="ruleta-wrapper">
@@ -316,32 +322,32 @@
                     <canvas id="ruleta-canvas" width="260" height="260"></canvas>
                 </div>
                 <div id="ruleta-result" class="ruleta-result"></div>
-                <button class="game-btn" onclick="spinRuleta()">¡Girar!</button>
+                <button class="game-btn" data-juego="girar">¡Girar!</button>
             </div>
 
             <!-- ROMPECABEZAS -->
             <div id="game-puzzle" style="display:none">
                 <div class="game-header">
-                    <button class="back-btn" onclick="backToHub()">← Volver</button>
+                    <button class="back-btn" data-juego="volver">← Volver</button>
                     <h3><i class="fas fa-puzzle-piece"></i> Rompecabezas</h3>
                 </div>
                 <div class="game-stats">
                     <span>Movimientos: <strong id="puzzle-moves">0</strong></span>
                 </div>
                 <div id="puzzle-board" class="puzzle-board"></div>
-                <button class="game-btn" onclick="initPuzzle()">Reiniciar</button>
+                <button class="game-btn" data-juego="otro-puzzle">Reiniciar</button>
             </div>
         </div>
     </div>
 
-    <script src="js/menu-data.js?v=202612231650"></script>
-    <script src="js/sync.js?v=202612231650"></script>
-    <script src="js/store.js?v=202612231650"></script>
-    <script src="js/servicio.js?v=202612231650"></script>
-    <script src="js/app.js?v=202612231650"></script>
-    <script src="js/pwa.js?v=202612231650"></script>
-    <script src="js/games.js?v=202612231650"></script>
-    <script src="js/tracker.js?v=202612231650"></script>
+    <script src="js/menu-data.js?v=202612231722"></script>
+    <script src="js/sync.js?v=202612231722"></script>
+    <script src="js/store.js?v=202612231722"></script>
+    <script src="js/servicio.js?v=202612231722"></script>
+    <script src="js/app.js?v=202612231722"></script>
+    <script src="js/pwa.js?v=202612231722"></script>
+    <script src="js/games.js?v=202612231722"></script>
+    <script src="js/tracker.js?v=202612231722"></script>
 
 </body>
 

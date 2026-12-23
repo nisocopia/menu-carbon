@@ -3,6 +3,12 @@
 
 <head>
     <meta charset="UTF-8">
+    <!-- Qué puede hacer esta página, y nada más. Aunque un cliente lograra
+         colar código en su nombre o en su nota, el navegador no lo corre:
+         solo valen los archivos .js del sitio. Por eso aquí no puede haber
+         onclick="" ni <script> escrito dentro del HTML: no funcionarían. -->
+    <meta http-equiv="Content-Security-Policy"
+          content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://*.firebaseio.com https://*.firebasedatabase.app https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; base-uri 'none'; form-action 'none'">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#0d0d0d">
     <meta name="robots" content="noindex, nofollow">
@@ -20,12 +26,12 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Cocina">
 
-    <link rel="stylesheet" href="css/fuentes.css?v=202612231650">
-    <link rel="stylesheet" href="css/iconos.css?v=202612231650">
-    <link rel="stylesheet" href="css/servicio.css?v=202612231650">
+    <link rel="stylesheet" href="css/fuentes.css?v=202612231722">
+    <link rel="stylesheet" href="css/iconos.css?v=202612231722">
+    <link rel="stylesheet" href="css/servicio.css?v=202612231722">
 </head>
 
-<body class="srv-body estacion">
+<body class="srv-body estacion" data-estacion="cocina">
 
     <!-- ENTRAR -->
     <div class="srv-lock" id="lock">
@@ -100,14 +106,13 @@
 
     <div class="srv-toast" id="toast"></div>
 
-    <script src="js/menu-data.js?v=202612231650"></script>
-    <script src="js/sync.js?v=202612231650"></script>
-    <script src="js/store.js?v=202612231650"></script>
-    <script src="js/servicio.js?v=202612231650"></script>
-    <script src="js/estacion.js?v=202612231650"></script>
-    <script src="js/pwa.js?v=202612231650"></script>
-    <script src="js/aviso.js?v=202612231650"></script>
-    <script>iniciarEstacion('cocina');</script>
+    <script src="js/menu-data.js?v=202612231722"></script>
+    <script src="js/sync.js?v=202612231722"></script>
+    <script src="js/store.js?v=202612231722"></script>
+    <script src="js/servicio.js?v=202612231722"></script>
+    <script src="js/estacion.js?v=202612231722"></script>
+    <script src="js/pwa.js?v=202612231722"></script>
+    <script src="js/aviso.js?v=202612231722"></script>
 
 </body>
 

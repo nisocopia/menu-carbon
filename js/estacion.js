@@ -600,10 +600,10 @@ function pintarAlarma(recibiendo, faltan) {
         caja.innerHTML = `
             <strong><i class="fas fa-triangle-exclamation"></i>
                 ${!recibiendo ? 'No está llegando nada' : faltan + ' sin enviar'}</strong>
-            ${motivo ? `<span>${motivo}</span>` : ''}
+            ${motivo ? `<span>${esc(motivo)}</span>` : ''}
             ${!recibiendo && !motivo
                 ? '<span>No se pudo abrir el canal con la nube. Suele ser el wifi o el permiso de la cuenta.</span>' : ''}
-            ${quien ? `<small>Entraste como ${quien}</small>` : ''}`;
+            ${quien ? `<small>Entraste como ${esc(quien)}</small>` : ''}`;
         return;
     }
 
@@ -624,8 +624,8 @@ function avisoRechazadas(cuantas, quien) {
         <strong><i class="fas fa-ban"></i> ${cuantas} que la nube rechaza</strong>
         <span>No van a salir con esta cuenta, y ya no traban lo demás.
               Casi siempre son de cuando este celular se usó con otro correo.</span>
-        ${cuales ? `<span>${cuales}</span>` : ''}
-        ${quien ? `<small>Entraste como ${quien}</small>` : ''}
+        ${cuales ? `<span>${esc(cuales)}</span>` : ''}
+        ${quien ? `<small>Entraste como ${esc(quien)}</small>` : ''}
         <span class="srv-alarma-btns">
             <button data-rechazadas="descartar">Descartar</button>
             <button data-rechazadas="reintentar">Reintentar</button>
@@ -772,8 +772,8 @@ function pintarPorSacar() {
             ${filas.map(f => `
                 <span class="ps-chip">
                     <b>${f.cantidad}</b>
-                    <span class="ps-nom">${f.nombre}${f.elegidas.length
-                        ? `<em>${f.elegidas.join(' + ')}</em>` : ''}</span>
+                    <span class="ps-nom">${esc(f.nombre)}${f.elegidas.length
+                        ? `<em>${esc(f.elegidas.join(' + '))}</em>` : ''}</span>
                 </span>`).join('')}
         </div>`;
 }
@@ -823,10 +823,10 @@ function tarjeta(c, turno) {
 
     return `
     <article class="ticket ${urgencia} ${escalon} ${apagada(c) ? 'sacada' : ''} ${ahora ? 'ahora' : ''}"
-             data-id="${c.id}">
+             data-id="${esc(c.id)}">
         <div class="ticket-top">
             ${turno ? `<span class="ticket-turno">${turno}</span>` : ''}
-            <span class="ticket-mesa ${c.mesa ? '' : 'llevar'}">${quien}</span>
+            <span class="ticket-mesa ${c.mesa ? '' : 'llevar'}">${esc(quien)}</span>
             <span class="ticket-hora">${hora} · ${min} min</span>
         </div>
 
@@ -843,8 +843,8 @@ function tarjeta(c, turno) {
              "M9 · 2PO 2 Jugo", serían dos nombres para el mismo pedido
              y no habría forma de cantarlo en voz alta. -->
         <div class="ticket-codigo">
-            ${c.codigo || Servicio.codigoDe(c)}
-            ${!c.mesa && c.nombre ? `<b class="ticket-nombre">${c.nombre}</b>` : ''}
+            ${esc(c.codigo || Servicio.codigoDe(c))}
+            ${!c.mesa && c.nombre ? `<b class="ticket-nombre">${esc(c.nombre)}</b>` : ''}
         </div>
 
         ${editadoHtml(ediciones)}
@@ -860,7 +860,7 @@ function tarjeta(c, turno) {
             ${itemsDeLaVista(c, ediciones).map(it => itemHtml(it, c)).join('')}
         </ul>
 
-        ${c.nota ? `<div class="ticket-nota"><i class="fas fa-note-sticky"></i> ${c.nota}</div>` : ''}
+        ${c.nota ? `<div class="ticket-nota"><i class="fas fa-note-sticky"></i> ${esc(c.nota)}</div>` : ''}
 
         ${PUEDE ? botonDe(c) : ''}
     </article>`;
@@ -916,8 +916,8 @@ function menestraHtml(c) {
 
     return `
         <div class="ticket-menestra ${aviso ? 'pendiente' : ''}">
-            <span class="tmen-tit">${ver.titulo}</span>
-            ${ver.partes.map(p => `<span class="tmen-clase"><b>${p.cantidad}</b> de ${p.nombre}</span>`).join('')}
+            <span class="tmen-tit">${esc(ver.titulo)}</span>
+            ${ver.partes.map(p => `<span class="tmen-clase"><b>${p.cantidad}</b> de ${esc(p.nombre)}</span>`).join('')}
             ${aviso ? `<span class="tmen-aviso"><i class="fas fa-triangle-exclamation"></i> ${aviso}</span>` : ''}
         </div>`;
 }
@@ -1031,25 +1031,25 @@ function detallesDe(it) {
     // Al asador solo le importan el término y si es para llevar.
     // La guarnición que se quitó no cambia nada en la parrilla.
     if (it.elegidas && it.elegidas.length) {
-        detalles.push(it.elegidas.map(id => (Store.findPlato(id) || {}).nombre).join(' + '));
+        detalles.push(esc(it.elegidas.map(id => (Store.findPlato(id) || {}).nombre).join(' + ')));
     }
-    if (it.termino) detalles.push(`<b class="det-fuerte">${it.termino}</b>`);
+    if (it.termino) detalles.push(`<b class="det-fuerte">${esc(it.termino)}</b>`);
 
     /* La forma de servir es de la cocina, que es la que emplata. Al
        asador no le cambia nada: él saca la proteína igual. Va en negrita
        porque no es quitar una cosa, es un plato armado distinto. */
     if (ESTACION === 'cocina' && it.cambio) {
-        detalles.push(`<b class="det-fuerte">${Servicio.comoSeSirve(it).toUpperCase()}</b>`);
+        detalles.push(`<b class="det-fuerte">${esc(Servicio.comoSeSirve(it).toUpperCase())}</b>`);
     }
     if (ESTACION === 'cocina' && it.sin && it.sin.length) {
-        detalles.push(it.sin.map(g => 'sin ' + (GUARNICIONES[g] || g)).join(' · '));
+        detalles.push(esc(it.sin.map(g => 'sin ' + (GUARNICIONES[g] || g)).join(' · ')));
     }
     /* De qué es la menestra de ESTE plato: con una carne para la mesa y
        otra para llevar, la lenteja tiene que ir en la que es. */
     if (ESTACION === 'cocina' && it.menestra) {
-        detalles.push(`<b>menestra de ${Servicio.nombreMenestra(it.menestra)}</b>`);
+        detalles.push(`<b>menestra de ${esc(Servicio.nombreMenestra(it.menestra))}</b>`);
     }
-    if (it.nota) detalles.push(it.nota);
+    if (it.nota) detalles.push(esc(it.nota));
 
     return detalles;
 }
@@ -1113,7 +1113,7 @@ function itemHtml(it, c) {
         return `
         <li class="ticket-item ${it.llevar ? 'llevar' : ''}">
             <span class="ti-cant">${it.cantidad}</span>
-            <span class="ti-nom">${Servicio.nombreDeItem(it)}${cola}</span>
+            <span class="ti-nom">${esc(Servicio.nombreDeItem(it))}${cola}</span>
         </li>`;
     }
 
@@ -1130,7 +1130,7 @@ function itemHtml(it, c) {
             data-tarea="${c.id}" data-uids="${it.uids.join(' ')}" data-n="${hecha ? i : i + 1}">
             <span class="ti-caja">${hecha ? '<i class="fas fa-check"></i>' : ''}</span>
             <span class="ti-nom">
-                ${Servicio.nombreDeItem(it)}${it.cantidad > 1 ? ` <em class="ti-de">${i + 1} de ${it.cantidad}</em>` : ''}
+                ${esc(Servicio.nombreDeItem(it))}${it.cantidad > 1 ? ` <em class="ti-de">${i + 1} de ${it.cantidad}</em>` : ''}
                 ${cola}
             </span>
         </li>`;
@@ -1366,3 +1366,6 @@ function iniciarEstacion(cual) {
         }
     });
 }
+
+/* Cada página dice cuál es en su <body>: cocina.html o parrilla.html. */
+if (document.body && document.body.dataset.estacion) iniciarEstacion(document.body.dataset.estacion);
