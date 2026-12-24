@@ -180,12 +180,19 @@ días, y desde la página ya no hay cómo preguntar. Entonces el botón enseña 
 para permitirlas en ese aparato, y en cuanto se permiten se activan solas.
 
 **Y en cuanto se acepta, se prueba:** a los diez segundos llega uno. Hay que apagar
-la pantalla y guardarlo; si suena así, funciona. Para repetirlo, se quita y se pone.
+la pantalla y guardarlo; si suena así, funciona. El botón
+dice si Google la entregó: si la entregó y no sonó, es el celular el que la frena.
+Para repetirla se toca el botón verde.
 
 - **iPhone:** solo con la aplicación en la pantalla de inicio (*Compartir → Agregar a
   inicio*) y abierta desde ese icono. El botón lo dice.
 - **Android que no suena:** *Ajustes → Aplicaciones → Chrome → Batería → Sin
   restricciones*, y revisar que no esté en *No molestar*.
+- **Suena, pero no después de deslizar la aplicación:** hay marcas (Xiaomi, Oppo,
+  Realme, Vivo, Huawei, Tecno, Infinix) que al deslizarla la apagan entera, con el
+  Chrome que recibe los avisos. Se arregla encendiendo *Inicio automático* para Chrome.
+  Desde la página no se puede ver ni cambiar; si no hay cómo, se sale con el botón de
+  inicio en vez de deslizar.
 - **Un celular apagado o sin internet no recibe nada.** Al volver le llega lo de la
   última media hora.
 

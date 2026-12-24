@@ -662,8 +662,9 @@ const Sync = (() => {
      * Es un extra y se trata como tal: ni frena nada ni deja nada en rojo.
      * Si no sale, el pedido ya está en la nube y las pantallas abiertas
      * suenan igual que siempre. `veces` es cuánto se insiste.
+     * Devuelve lo que contestó el portero, o false si no se pudo.
      */
-    async function avisar(que, veces) {
+    async function avisar(que, veces, plazo) {
         if (!PUERTA || !activo) return false;
         for (let vez = 1; ; vez++) {
             const t = await token();
@@ -674,8 +675,8 @@ const Sync = (() => {
                     headers: { 'Content-Type': 'text/plain' },
                     body: JSON.stringify(Object.assign({}, que, { token: t })),
                     keepalive: true         // sale aunque el mesero apague la pantalla en ese instante
-                });
-                if (r.ok) return true;
+                }, plazo);
+                if (r.ok) return await r.json();
                 if (r.status < 500 && r.status !== 429) return false;
             } catch (e) { /* la red: se insiste */ }
             if (vez >= (veces || 1)) return false;
