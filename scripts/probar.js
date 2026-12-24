@@ -1997,6 +1997,13 @@ async function probarLosAvisosDelPortero() {
 
     await avisar({ que: 'prueba', rol: 'cocina', aparato: cel.cocina2.llave }, 'cocina');
     comprobar('la prueba va solo al aparato que la pidió', Object.keys(llego()), ['cocina2']);
+    const prueba = aparato => avisar({ que: 'prueba', rol: 'cocina', aparato }, 'cocina').then(z => z.dato);
+    comprobar('y dice la verdad: a uno que no está en la lista no le llega', [await prueba('f'.repeat(24)), llego()], [{ ok: false, motivo: 'sin-apunte' }, {}]);
+    p.contestaBuzon = () => 403;
+    comprobar('si Google no la quiere, también lo dice', await prueba(cel.cocina2.llave), { ok: false });
+    let dice410 = 0; p.contestaBuzon = () => (++dice410 === 1 ? 410 : 201);
+    comprobar('un "ya no existe" suelto no lo borra: se pregunta dos veces', [await prueba(cel.cocina2.llave), !!p.datos.avisos.cocina[cel.cocina2.llave], dice410], [{ ok: true }, true, 2]);
+    p.contestaBuzon = () => 201; llego();
 
     /* Suena para quien tiene un plato que hacer. El comensal que pide más o
        llama le sale al mesero en su pantalla, no con un aviso. */
@@ -2140,25 +2147,26 @@ async function probarElBotonDeAvisos() {
         op = Object.assign({ rol: 'cocina', pagina: 'cocina.html', permiso: 'default', ua: 'Android', boton: true }, op);
         const guardado = op.guardado || {}, oye = {}, toques = [], dicho = [], enviado = [], preguntas = [], sitio = [];
         let cadaRato, sus = op.suscrito ? {} : null;
-        const b = op.boton && { hidden: true, dataset: {}, className: '', innerHTML: '', disabled: false, addEventListener: (_, f) => toques.push(f) };
+        const b = op.boton && { hidden: true, dataset: {}, className: '', innerHTML: '', disabled: false, addEventListener: (_, f) => toques.push(f), after() {} };
+        const quitar = { hidden: true, addEventListener: (_, f) => { quitar.pulsa = f; } };
         const buzon = () => ({ endpoint: 'https://fcm.googleapis.com/1', options: {}, toJSON: () => ({ keys: { p256dh: 'a', auth: 'b' } }), unsubscribe: async () => { sus = null; } });
         const registro = { pushManager: { getSubscription: async () => sus, subscribe: async () => (sus = buzon()) }, getNotifications: async () => [] };
         if (sus) sus = buzon();
         const Notification = { permission: op.permiso, requestPermission: () => new Promise(si => preguntas.push(v => { Notification.permission = v; si(v); })) };
         const ctx = vm.createContext({
             console, crypto: globalThis.crypto, TextEncoder, Uint8Array, atob, btoa, Date, JSON, Promise, Notification,
-            setInterval: f => { cadaRato = f; }, setTimeout: (f, ms) => setTimeout(f, ms >= 10000 ? 5 : ms).unref(), confirm: () => true, toast: t => dicho.push(t),
+            setInterval: f => { cadaRato = f; }, setTimeout: (f, ms) => setTimeout(f, ms > 60000 ? 60000 : ms >= 10000 ? 5 : ms).unref(), confirm: () => true, toast: t => dicho.push(t),
             window: { PushManager: 1, matchMedia: () => ({ matches: !!op.instalada }) }, location: { pathname: '/menu-carbon/' + op.pagina }, PUSH: { clave: 'AAAA' },
             navigator: { userAgent: op.ua, serviceWorker: { ready: op.sinAyudante ? new Promise(() => {}) : Promise.resolve(registro) } },
-            document: { hidden: false, addEventListener: (que, f) => { oye[que] = f; }, getElementById: id => id === 'btn-avisos' ? b : { before: () => sitio.push(id) } },
+            document: { hidden: false, createElement: () => quitar, addEventListener: (que, f) => { oye[que] = f; }, getElementById: id => id === 'btn-avisos' ? b : { before: () => sitio.push(id) } },
             localStorage: { getItem: k => guardado[k] || null, setItem: (k, v) => { guardado[k] = v; }, removeItem: k => { delete guardado[k]; } },
-            Sync: { activo: true, rolSesion: () => op.rol, correoSesion: () => 'x', fallo: () => '', avisar: async x => { enviado.push(x.que); return true; },
+            Sync: { activo: true, rolSesion: () => op.rol, correoSesion: () => 'x', fallo: () => '', avisar: async x => { enviado.push(x.que); return op.contesta && op.contesta.length ? op.contesta.shift() : { ok: true }; },
                     enviar: async (rama, valor) => { enviado.push((valor ? 'pone ' : 'borra ') + rama.split('/')[1]); return { ok: true }; } }
         });
         vm.runInContext(fuente('js/aviso.js'), ctx);
         const reposa = async () => { for (let i = 0; i < 6; i++) await new Promise(x => setTimeout(x, 4)); };
         oye.DOMContentLoaded(); await reposa();
-        return { b, dicho, enviado, preguntas, guardado, Notification, sitio, op, reposa, suscrito: () => !!sus, texto: () => (b.innerHTML || '').replace(/<\/?b>/g, '').replace(/<[^>]+>/g, ' ').replace(/ +/g, ' ').trim(),
+        return { b, quitar, dicho, enviado, preguntas, guardado, Notification, sitio, op, reposa, suscrito: () => !!sus, texto: () => (b.innerHTML || '').replace(/<\/?b>/g, '').replace(/<[^>]+>/g, ' ').replace(/ +/g, ' ').trim(),
             pulsa: async () => { if (!b.disabled) toques.forEach(f => f()); await reposa(); }, rato: async () => { cadaRato(); await reposa(); }, vuelve: async () => { oye.visibilitychange(); await reposa(); } };
     };
 
@@ -2173,12 +2181,29 @@ async function probarElBotonDeAvisos() {
     c.preguntas[1]('default'); await c.reposa();
     comprobar('si la cerró, se lo dice y puede seguir', [c.b.disabled, /^Faltó tocar Permitir\. Pulsa aquí otra vez/.test(c.texto())], [false, true]);
     await c.pulsa(); c.preguntas[2]('granted'); await c.reposa();
-    comprobar('al permitir queda activado, se prueba una vez y se aparta', [c.enviado, c.b.className, c.sitio], [['pone cocina', 'prueba'], 'srv-avisos puesto', ['tablero', 'btn-instalar']]);
+    comprobar('al permitir queda activado, se prueba una vez y dice cómo fue', [c.enviado, c.b.className, /^La de prueba ya se entregó. ¿No sonó\?/.test(c.texto()), /Chrome → Batería → Sin restricciones/.test(c.texto()), c.quitar.hidden],
+        [['pone cocina', 'prueba'], 'srv-avisos puesto', true, true, false]);
     c.preguntas[0]('granted'); await c.reposa();
     comprobar('la primera pregunta, que contesta tarde, no lo hace dos veces', c.enviado.length, 2);
 
     c = await montar(); await c.pulsa(); await c.pulsa(); c.preguntas[0]('granted'); await c.reposa(); await c.rato();
     comprobar('si solo contesta la primera pregunta, también queda', c.enviado, ['pone cocina', 'prueba']);
+
+    // Puesta de antes: abajo, y se puede volver a probar. Decir que suena sin saberlo es lo que no puede pasar
+    const PUESTO = { permiso: 'granted', suscrito: true, guardado: { menu_aviso_apunte: JSON.stringify({ rol: 'cocina', nombre: 'x', cuando: Date.now() }) } };
+    c = await montar({ ...PUESTO, guardado: { ...PUESTO.guardado } });
+    comprobar('al abrir la pantalla se apunta otra vez, por si en la nube se había borrado', [c.enviado, c.sitio, /^Notificaciones activadas/.test(c.texto())], [['pone cocina', 'borra cocina'], ['btn-instalar'], true]);
+    await c.vuelve(); await c.vuelve();
+    comprobar('pero no cada vez que se enciende', c.enviado.length, 2);
+    c.op.contesta = [{ ok: false, motivo: 'sin-apunte' }, { ok: true }]; c.enviado.length = 0;
+    await c.pulsa();
+    comprobar('si ese buzón ya no sirve pide otro y prueba de nuevo, sin moverse de sitio', [c.enviado.filter(x => x === 'prueba').length, c.enviado.includes('pone cocina'), /ya se entregó/.test(c.texto()), c.sitio], [2, true, true, ['btn-instalar']]);
+    c.op.contesta = [{ ok: false }]; await c.pulsa();
+    comprobar('si no se pudo mandar, no dice que sí', [c.b.className, /no se pudo mandar/.test(c.texto())], ['srv-avisos trabado', true]);
+    c.op.contesta = [false]; await c.pulsa();
+    comprobar('y si se durmió antes de saberlo, tampoco', [/entregó/.test(c.texto()), /^¿No sonó la de prueba\?/.test(c.texto())], [false, true]);
+    c.enviado.length = 0; await c.quitar.pulsa(); await c.reposa();
+    comprobar('y se pueden quitar', [c.enviado, c.suscrito(), c.quitar.hidden, /^Pulsa aquí/.test(c.texto())], [['borra cocina'], false, true, true]);
 
     // Chrome la bloquea por su cuenta cuando se cierra varias veces
     c = await montar({ permiso: 'denied', guardado: { menu_aviso_quiere: '1' } });

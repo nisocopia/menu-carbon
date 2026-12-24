@@ -728,6 +728,7 @@ enseguida**.
       a la parrilla le suena *Mesa 5 · 2 Costilla*, y a la cocina todo
 - [ ] Manda otro sin tocar el primero: un solo aviso con los dos
 - [ ] Tócalo: abre su pantalla con los pedidos, y el aviso se quita
+- [ ] **Desliza la aplicación para cerrarla** y manda otro pedido: suena igual
 - [ ] Un pedido de solo bebidas no le suena a nadie
 - [ ] Cambia un plato: suena *Cambió · Mesa 5*, con lo que cambió
 - [ ] **Anula** un pedido: no suena nada, y se anula como siempre

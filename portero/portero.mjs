@@ -348,13 +348,22 @@ async function avisar(req, env, ctx) {
     if (x.que === 'prueba' && PANTALLA[x.rol] && FORMA_ID.test(x.aparato || '')) {
         const r = await suyo('servicio/llamadas');
         if (r.status) return no(r.status);
-        ctx.waitUntil((async () => {
+        const sinApunte = { status: 200, datos: { ok: false, motivo: 'sin-apunte' } };
+        if (!(await leer(env, `avisos/${x.rol}/${x.aparato}`))) return sinApunte;
+
+        const envio = (async () => {
             await new Promise(sigue => setTimeout(sigue, Number(env.ESPERA_PRUEBA || 10000)));
-            await repartir(env, { [x.rol]: {
+            return repartir(env, { [x.rol]: {
                 titulo: 'Los avisos funcionan', cuerpo: 'Así va a sonar cuando entre un pedido.', grupo: 'prueba', vida: 120
             } }, x.aparato);
-        })().catch(() => {}));
-        return { status: 200, datos: { ok: true } };
+        })().catch(() => []);
+        ctx.waitUntil(envio);         // se manda aunque la pantalla se apague y deje de escuchar
+
+        /* Y se contesta CÓMO FUE. Antes decía que sí sin haberlo mandado, y
+           un celular mudo se veía igual que uno que suena. */
+        const [fue] = await envio;
+        if (!fue || fue.status === 404 || fue.status === 410) return sinApunte;
+        return { status: 200, datos: { ok: fue.status >= 200 && fue.status < 300 } };
     }
 
     return { status: 400, datos: { error: 'por ahi no' } };
@@ -411,17 +420,22 @@ async function entregar(env, rol, aparato, buzon, aviso) {
                 signal: AbortSignal.timeout(8000)
             });
             status = r.status;
-            await r.arrayBuffer();
+            const dijo = await r.text();
+            // Se mira con `npx wrangler tail portero`: qué contestó Google, sin decir a quién
+            console.log('aviso', rol, aviso.grupo, new URL(buzon.endpoint).host, status, status < 300 ? '' : dijo.slice(0, 160));
         } catch (e) { status = 0; }
 
         if (status >= 200 && status < 300) return { rol, aparato, status };
         /* No es un fallo: ese buzón ya no existe. Se desinstaló la
-           aplicación o se borraron sus datos. Se tira el apunte. */
-        if (status === 404 || status === 410) {
+           aplicación o se borraron sus datos. Se tira el apunte, pero
+           preguntando dos veces: uno borrado por error es un celular que
+           se queda mudo sin que nadie lo sepa. */
+        const yaNoExiste = status === 404 || status === 410;
+        if (yaNoExiste && vez > 0) {
             await aLaNube(env, `avisos/${rol}/${aparato}`, { method: 'DELETE' }).catch(() => {});
             return { rol, aparato, status };
         }
-        if (vez > 0 || (status && status !== 429 && status < 500)) return { rol, aparato, status };
+        if (vez > 0 || (status && !yaNoExiste && status !== 429 && status < 500)) return { rol, aparato, status };
         await new Promise(sigue => setTimeout(sigue, 1000));
     }
 }

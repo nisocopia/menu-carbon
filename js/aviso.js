@@ -79,10 +79,12 @@ const Aviso = (() => {
 
     /* Lo que este aparato recuerda de su apunte: { rol, nombre, cuando }.
        Con eso no lo escribe en la nube cada vez que se enciende la
-       pantalla, borra el de antes cuando en el mismo celular entra otra
+       pantalla —sí cada vez que se ABRE: si allá se borró, con fiarse de
+       lo que recuerda se quedaba mudo creyendo que estaba bien—, borra el de antes cuando en el mismo celular entra otra
        persona, y vuelve a apuntarse solo si el navegador lo soltó. */
     const MI_APUNTE = 'menu_aviso_apunte';
     const MEDIO_DIA = 12 * 3600 * 1000;
+    let escrito = false;          // en la nube, desde que se abrió esta pantalla
 
     function miApunte() {
         try { return JSON.parse(localStorage.getItem(MI_APUNTE)); } catch (e) { return null; }
@@ -215,7 +217,7 @@ const Aviso = (() => {
         const nombre = await nombreDe(suscripcion.endpoint);
         const antes = miApunte();
         const mismo = antes && antes.nombre === nombre && antes.rol === (rol || 'otro');
-        if (mismo && Date.now() - antes.cuando < MEDIO_DIA) return { ok: true, motivo: '' };
+        if (mismo && escrito && Date.now() - antes.cuando < MEDIO_DIA) return { ok: true, motivo: '' };
 
         const apunte = {
             endpoint: suscripcion.endpoint,
@@ -236,6 +238,7 @@ const Aviso = (() => {
             return { ok: false, motivo:
                 'No se pudo apuntar este aparato en la nube. ' + (Sync.fallo() || '') };
         }
+        escrito = true;
         recordarApunte({ rol: apunte.rol, nombre, cuando: Date.now() });
         // Era de otra persona, o el navegador le cambió el buzón: el viejo sobra
         if (antes && antes.nombre && !mismo) await Sync.enviar(`avisos/${antes.rol}/${antes.nombre}`, null, 'PUT');
@@ -317,11 +320,34 @@ const Aviso = (() => {
         }
     }
 
-    /** Que llegue uno de verdad a ESTE aparato, a los diez segundos. */
-    async function probar() {
-        const mio = miApunte();
-        return !!(mio && typeof Sync !== 'undefined' && Sync.avisar &&
-                  await Sync.avisar({ que: 'prueba', rol: mio.rol, aparato: mio.nombre }, 2));
+    /** Un buzón nuevo: el que tenía ya no sirve. */
+    async function renovar(rol) {
+        escrito = false;
+        try {
+            const registro = await conTope(navigator.serviceWorker.ready, 10000);
+            const previa = await registro.pushManager.getSubscription();
+            if (previa) await previa.unsubscribe();
+        } catch (e) { /* se pide otro igual */ }
+        return activar(rol);
+    }
+
+    /**
+     * Que llegue uno de verdad a ESTE aparato, a los diez segundos.
+     *
+     *   entregada    Google la recibió para este aparato. Si no suena, es
+     *                el celular el que la frena.
+     *   no-llega     no se pudo mandar
+     *   no-se-sabe   la pantalla se durmió antes de oír la respuesta
+     */
+    async function probar(rol) {
+        const pedirla = () => {
+            const mio = miApunte();
+            return mio && typeof Sync !== 'undefined' && Sync.avisar
+                ? Sync.avisar({ que: 'prueba', rol: mio.rol, aparato: mio.nombre }, 1, 25000) : false;
+        };
+        let r = await pedirla();
+        if (r && r.motivo === 'sin-apunte' && (await renovar(rol)).ok) r = await pedirla();
+        return !r ? 'no-se-sabe' : r.ok ? 'entregada' : 'no-llega';
     }
 
     return { posible, estado, preguntar, activar, quiere, revisar, apagar, soltar, recoger, probar, nombreDe };
@@ -374,6 +400,25 @@ const Aviso = (() => {
             'Enciende <b>Notificaciones</b>'];
     }
 
+    /* Google la entregó y no sonó: ya no es cosa del programa. Hay celulares
+       que al deslizar la aplicación la apagan entera, con el navegador que
+       recibe los avisos, y desde aquí no se puede ni ver ni cambiar. */
+    function siNoSono() {
+        const ua = navigator.userAgent || '';
+        if (/iPhone|iPad|iPod/i.test(ua)) return [
+            '<b>Ajustes</b> → <b>Notificaciones</b> → esta aplicación → enciende <b>Sonidos</b>',
+            'Mira que no esté en silencio ni en un modo de <b>Concentración</b>'];
+        if (/Android/i.test(ua)) return [
+            '<b>Ajustes</b> → <b>Aplicaciones</b> → <b>Chrome</b> → <b>Batería</b> → <b>Sin restricciones</b>',
+            'Ahí mismo, si aparece, enciende <b>Inicio automático</b> (Xiaomi, Oppo, Realme, Vivo, Huawei, Tecno, Infinix)',
+            'Mira que no esté en silencio ni en <b>No molestar</b>',
+            'Si aun así falla al deslizar la aplicación, no la deslices: sal con el botón de inicio y apaga la pantalla'];
+        return [
+            'Deja abierto el navegador: cerrado del todo no recibe nada',
+            'Mira que la computadora no esté en <b>No molestar</b>'];
+    }
+    const enPasos = pasos => pasos.map((paso, i) => `<span>${i + 1}. ${paso}</span>`).join('');
+
     const TEXTOS = {
         apagado: () => ({
             clase: 'ofrece',
@@ -402,13 +447,27 @@ const Aviso = (() => {
         encendido: () => ({
             clase: 'puesto',
             html: '<i class="fas fa-bell"></i> Notificaciones activadas en este aparato' +
-                  '<span>Toca si quieres dejar de recibirlas aquí</span>'
+                  '<span>Toca para mandar una de prueba</span>'
+        }),
+        entregada: () => ({
+            clase: 'puesto',
+            html: '<i class="fas fa-bell"></i> La de prueba ya se entregó. ¿No sonó? La frena este aparato:' +
+                  enPasos([...siNoSono(), 'Toca aquí para probar otra vez'])
+        }),
+        'no-se-sabe': () => ({
+            clase: 'puesto',
+            html: '<i class="fas fa-bell"></i> ¿No sonó la de prueba? Haz esto:' +
+                  enPasos([...siNoSono(), 'Toca aquí para probar otra vez'])
+        }),
+        'no-llega': () => ({
+            clase: 'trabado',
+            html: '<i class="fas fa-ban"></i> La de prueba no se pudo mandar' +
+                  '<span>Revisa el internet y toca aquí para probar otra vez</span>'
         }),
         bloqueado: () => ({
             clase: 'trabado',
             html: '<i class="fas fa-ban"></i> El navegador bloqueó las notificaciones. Se arregla así:' +
-                  [...comoPermitirlas(), 'Vuelve aquí: se activan solas']
-                      .map((paso, i) => `<span>${i + 1}. ${paso}</span>`).join('')
+                  enPasos([...comoPermitirlas(), 'Vuelve aquí: se activan solas'])
         }),
         'sin-instalar': () => ({
             clase: 'trabado',
@@ -420,7 +479,9 @@ const Aviso = (() => {
     let ocupado = false;          // apuntándose en la nube: dura un momento y tiene tope
     let pregunta = null;          // 'preguntando' o 'sin-contestar'
     let turno = 0;
-    let probando = false;         // recién activado, esperando que suene la de prueba
+    let probando = false;         // esperando que suene la de prueba
+    let resultado = null;         // cómo fue: 'entregada', 'no-llega' o 'no-se-sabe'
+    let quitar = null;            // el botón pequeño de dejar de recibirlas
 
     function pintar() {
         const b = boton();
@@ -429,12 +490,15 @@ const Aviso = (() => {
         let cual = Aviso.estado();
         if (cual === 'apagado' && Notification.permission === 'default' && (pregunta || Aviso.quiere())) cual = pregunta || 'sin-contestar';
         if (ocupado && cual !== 'encendido') cual = 'activando';
-        if (probando && cual === 'encendido') cual = 'probando';
+        const puestas = cual === 'encendido';
+        if (puestas) cual = probando ? 'probando' : resultado || cual;
 
         /* Sin sesión no se ofrece: preguntar antes de saber quién entró
            dejaría el aparato apuntado con el papel equivocado, y después
            sonaría la cocina por un pedido de parrilla. */
-        if (cual === 'no-se-puede' || !papel()) { b.hidden = true; return; }
+        const nada = cual === 'no-se-puede' || !papel();
+        if (quitar) quitar.hidden = nada || !puestas || probando;
+        if (nada) { b.hidden = true; return; }
 
         const t = (TEXTOS[cual] || TEXTOS.apagado)();
         b.hidden = false;
@@ -445,10 +509,12 @@ const Aviso = (() => {
             b.dataset.cual = cual;
             b.innerHTML = t.html;
             /* Mientras falte activarlas va arriba de los pedidos, donde se
-               ve. Ya puestas, abajo del todo, donde no estorba. */
-            const antesDe = cual === 'encendido' ? 'btn-instalar' : 'tablero';
+               ve. Ya puestas, abajo del todo, donde no estorba. Y la de
+               prueba no lo mueve de donde se tocó. */
+            const antesDe = cual === 'encendido' ? 'btn-instalar' : puestas && b.dataset.antesDe || 'tablero';
             const ancla = document.getElementById(antesDe);
             if (ancla && b.dataset.antesDe !== antesDe) { ancla.before(b); b.dataset.antesDe = antesDe; }
+            if (quitar) b.after(quitar);
         }
         b.disabled = ocupado || cual === 'sin-instalar';
     }
@@ -463,17 +529,33 @@ const Aviso = (() => {
     }
 
     /** Ya hay permiso: apuntarlo y probarlo. */
-    const terminar = rol => hacer(async () => {
-        const r = await Aviso.activar(rol);
-        /* Se prueba ahí mismo, con la pantalla apagada: es la única forma
-           de saber que este celular sí suena. Que nadie se entere en pleno
-           servicio de que no. */
-        const prueba = r.ok && await Aviso.probar();
-        if (prueba) {
-            probando = true;
-            setTimeout(() => { probando = false; pintar(); }, 15000);
-        } else decir(r.ok ? 'Listo: este aparato ya recibe notificaciones' : r.motivo);
-    });
+    async function terminar(rol) {
+        let r = { ok: false, motivo: '' };
+        await hacer(async () => { r = await Aviso.activar(rol); });
+        if (r.ok) await probar(rol); else decir(r.motivo);
+    }
+
+    /* Se prueba nada más activarlas, con la pantalla apagada: es la única
+       forma de saber que este celular sí suena. Que nadie se entere en
+       pleno servicio de que no. */
+    async function probar(rol) {
+        if (probando) return;
+        probando = true;
+        resultado = null;
+        pintar();
+        const como = await Aviso.probar(rol);
+        probando = false;
+        resultado = como;
+        pintar();
+        setTimeout(() => { if (resultado === como) { resultado = null; pintar(); } }, 5 * 60000);
+    }
+
+    async function dejarlas() {
+        if (ocupado || !confirm('¿Dejar de recibir notificaciones en este aparato?')) return;
+        resultado = null;
+        await hacer(Aviso.apagar);
+        decir('Este aparato ya no recibe notificaciones');
+    }
 
     /**
      * EL BOTÓN NO ESPERA A LA PREGUNTA. Quien la cierra tocando fuera ni
@@ -485,12 +567,7 @@ const Aviso = (() => {
         const rol = papel();
         if (ocupado || !rol) return;
 
-        if (Aviso.estado() === 'encendido') {
-            if (!confirm('¿Dejar de recibir notificaciones en este aparato?')) return;
-            await hacer(Aviso.apagar);
-            decir('Este aparato ya no recibe notificaciones');
-            return;
-        }
+        if (Aviso.estado() === 'encendido') { await probar(rol); return; }
 
         const este = ++turno;
         pregunta = 'preguntando';
@@ -506,7 +583,15 @@ const Aviso = (() => {
 
     document.addEventListener('DOMContentLoaded', () => {
         const b = boton();
-        if (b) b.addEventListener('click', tocar);
+        if (b) {
+            b.addEventListener('click', tocar);
+            quitar = document.createElement('button');
+            quitar.className = 'srv-avisos-quitar';
+            quitar.textContent = 'Dejar de recibirlas en este aparato';
+            quitar.hidden = true;
+            quitar.addEventListener('click', dejarlas);
+            b.after(quitar);
+        }
 
         /* Se revisa al abrir y al volver a la pantalla. El navegador
            puede soltar la suscripción por su cuenta —al limpiar datos, al

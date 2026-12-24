@@ -1959,6 +1959,23 @@ body.hay-nuevo::after {
 .srv-avisos.trabado span { color: #f0d0d0; font-size: 0.86rem; line-height: 1.4; margin-top: 7px; }
 .srv-avisos.trabado span b { color: #fff; }
 
+/* Los pasos, cuando se entrego y no sono */
+.srv-avisos.puesto span b { color: #cfe9c6; }
+
+.srv-avisos-quitar {
+    display: block;
+    margin: 6px auto 0;
+    padding: 10px 16px;
+    background: none;
+    border: 0;
+    color: #8a8a8a;
+    font: inherit;
+    font-size: 0.8rem;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.srv-avisos-quitar[hidden] { display: none; }
+
 /* ============================================================
    INSTALAR LA PANTALLA
 
